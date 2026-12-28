@@ -117,15 +117,16 @@ summary{cursor:pointer}
 .skill{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;padding:6px 0}
 .skill progress{width:100%;height:9px;margin:4px 0;accent-color:#eaba5e}
 #xpGain{position:fixed;left:50%;top:18px;transform:translateX(-50%);pointer-events:none;background:#192b22ed;color:#ffe697;padding:9px 15px;border-radius:6px;border:1px solid #af914e}
-#mini{position:fixed;top:16px;right:224px;padding:0;overflow:hidden;border:3px solid #c6a86b;border-radius:50%;box-shadow:0 3px 12px #0007;background:#32657a;z-index:1}
+#compass{position:fixed;top:16px;right:224px;z-index:2}
+#mini{display:block;padding:0;overflow:hidden;border:3px solid #c6a86b;border-radius:50%;box-shadow:0 3px 12px #0007;background:#32657a;z-index:1}
 #radar{display:block;width:134px;height:134px}
 #preview{max-width:175px}
 #retreat{color:#ffcf69;font-weight:bold}
 #chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
 #bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}
 
-@media(max-width:800px){#mini{top:118px;right:10px}#radar{width:84px;height:84px}#preview{top:86px;right:102px}}
-@media(max-width:560px){#mini{top:156px}#preview{top:156px}}
+@media(max-width:800px){#compass{top:118px;right:10px}#radar{width:84px;height:84px}#preview{top:86px;right:102px}}
+@media(max-width:560px){#compass{top:156px}#preview{top:156px}}
 .enemyTag.combatTarget{z-index:1;min-width:114px;text-align:center;white-space:nowrap}
 .enemyTag.combatTarget::after{content:"";display:block;height:8px;margin:4px 0 2px;border:1px solid #100e0b;border-radius:3px;background:linear-gradient(90deg,var(--life) var(--health),#802629 var(--health));box-shadow:0 0 0 1px #fff3}
 #vitals{position:fixed;z-index:1;transform:translate(-50%,-100%);pointer-events:none;display:flex;align-items:center;gap:6px;background:#0d201ee8;border:1px solid #ceb777;padding:3px 5px;color:#ffe69f;font:bold 12px Georgia;border-radius:5px;white-space:nowrap}
@@ -191,6 +192,39 @@ summary{cursor:pointer}
 .slot .ability{display:block;min-height:16px;margin:3px 2px 1px;border-radius:3px;background:#181f21;color:#ffdf93;font:bold 11px/16px Georgia;white-space:nowrap}
 .splat.specialHit{box-shadow:0 0 13px #ffe38b;border-color:#fff7b9}
 .slot .ability:empty{background:transparent}
+#stick,#cameraZoom{display:none}
+@media (any-pointer:coarse){
+ #mini,#stick{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+ #mini svg,#stick span{pointer-events:none}
+ #cameraZoom{display:flex;justify-content:center;gap:6px;margin-top:5px}
+ #cameraZoom button{width:42px;height:42px;padding:0;background:#142322ce;color:#ffe09b;font:bold 24px Georgia;border-radius:12px}
+ #cameraZoom button:active{background:#745b32}
+ #stick{display:grid;place-items:center;position:fixed;z-index:2;left:max(8px,env(safe-area-inset-left));bottom:124px;width:clamp(72px,20vw,106px);aspect-ratio:1;box-sizing:border-box;border:2px solid #ffebb68c;border-radius:50%;background:radial-gradient(#14232221,#14232260);box-shadow:0 2px 7px #0004,inset 0 0 10px #0003}
+ #stick span{width:44%;aspect-ratio:1;border-radius:50%;background:#ffebad70;border:1px solid #fff3c7bd;box-shadow:0 2px 6px #0005}
+ #stick:active span{background:#ffdf8abf}
+}
+@media (any-pointer:coarse) and (max-width:740px){
+ aside{max-width:calc(100vw - clamp(72px,20vw,106px) - 26px)}
+ body:has(#retreat:not(:empty)) #stick{bottom:146px}
+ body:has(#chatLine:not([hidden])) #stick{display:none}
+}
+@media (any-pointer:coarse) and (orientation:landscape) and (max-height:560px){
+ #compass{right:10px;top:114px}
+ #radar{width:72px;height:72px}
+ #mini{margin:auto}
+ aside{right:112px;bottom:8px}
+ #stick{bottom:90px;width:82px}
+ footer{right:min(435px,60vw);bottom:6px;padding:5px}
+ footer small{display:none}
+ #log{max-height:48px;font-size:12px}
+ body:has(#retreat:not(:empty)) aside{bottom:8px}
+}
+@media (any-pointer:coarse) and (max-width:390px){
+ #itemTools{gap:2px;padding-inline:3px}
+ #itemTools button{width:calc((100% - 58px)/5);padding:2px}
+ #panel{padding-inline:5px}
+ .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 </style>
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
@@ -224,7 +258,9 @@ summary{cursor:pointer}
 <div id="options"><button id="use"></button><button id="attack">Attack Rowan</button><button id="walk">Walk here</button><button id="whisper">Whisper Rowan</button></div>
 <form id="whisperForm" hidden><small id="whisperName">Rowan · local bot only</small><input id="message" maxlength="100" placeholder="Whisper…" aria-label="Whisper Rowan" required><button>Whisper</button></form>
 </div>
-<button id="mini" title="Open map · Red enemies, gold resources, blue chests" aria-label="Open world map"><svg id="radar" aria-hidden="true"></svg></button>
+<div id="compass"><button id="mini" title="Open map · Red enemies, gold resources, blue chests" aria-label="Open world map"><svg id="radar" aria-hidden="true"></svg></button>
+<div id="cameraZoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
+<div id="stick" role="group" aria-label="Drag to walk"><span></span></div>
 <div id="bubble" hidden></div>
 <footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module">
@@ -1276,7 +1312,7 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();pointer=null;pressedControl=null}
+onblur=()=>{resetTouch();keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -2880,7 +2916,78 @@ function radar(){
  ui('radar').setAttribute('viewBox',[x-20,z-20,40,40].join(' '))
  ui('radar').innerHTML=art+'<g transform="translate('+x+' '+z+') rotate('+(-view.yaw*180/Math.PI)+')"><path d="M0 -4L1.8 .8L0 0L-1.8 .8Z" fill="white" stroke="#172627" stroke-width=".38"/></g><text x="'+x+'" y="'+(z-16)+'" text-anchor="middle" font-size="3.5" fill="white">N</text>'
 }
-ui('mini').onclick=()=>toggleMap()
+const mini=ui('mini'),stick=ui('stick')
+let dragCamera=null,rotated=false,steer=null
+function resetTouch(){
+ dragCamera=steer=null
+ stick.children[0].style.transform=''
+}
+mini.onpointerdown=e=>{
+ if(dragCamera)return
+ rotated=false
+ if(e.pointerType==='mouse')return
+ dragCamera={id:e.pointerId,x:e.clientX,y:e.clientY,...view}
+ mini.setPointerCapture(e.pointerId)
+}
+mini.onpointermove=e=>{
+ if(dragCamera?.id!==e.pointerId)return
+ const dx=e.clientX-dragCamera.x,dy=e.clientY-dragCamera.y
+ if(!rotated&&Math.hypot(dx,dy)<6)return
+ rotated=true
+ view.yaw=dragCamera.yaw+dx*.014
+ view.pitch=T.MathUtils.clamp(dragCamera.pitch-dy*.008,.45,1.38)
+ radar()
+}
+mini.onlostpointercapture=mini.onpointercancel=mini.onpointerup=e=>{
+ if(dragCamera?.id===e.pointerId)dragCamera=null
+}
+mini.oncontextmenu=e=>e.preventDefault()
+mini.onclick=e=>{if(!rotated||e.detail===0)toggleMap();rotated=false}
+ui('zoomIn').onclick=()=>{zoom=Math.max(7,zoom-2)}
+ui('zoomOut').onclick=()=>{zoom=Math.min(58,zoom+2)}
+stick.onpointerdown=e=>{
+ if(steer)return
+ const r=stick.getBoundingClientRect()
+ steer={id:e.pointerId,x:r.left+r.width/2,y:r.top+r.height/2,radius:r.width*.27,error:0}
+ stick.setPointerCapture(e.pointerId)
+ stick.onpointermove(e)
+}
+stick.onpointermove=e=>{
+ if(steer?.id!==e.pointerId)return
+ const dx=e.clientX-steer.x,dy=e.clientY-steer.y
+ const length=Math.hypot(dx,dy),scale=steer.radius/Math.max(length,steer.radius)
+ stick.children[0].style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
+ steer.active=length>steer.radius*.27
+ steer.angle=Math.atan2(dy,dx)
+}
+stick.onlostpointercapture=stick.onpointerup=stick.onpointercancel=e=>{
+ if(steer?.id!==e.pointerId)return
+ steer=null
+ stick.children[0].style.transform=''
+}
+function steerPlayer(){
+ if(!steer?.active)return
+ if(atlas.open||ui('chest').open)return resetTouch()
+ if(duel.locked&&duel.rounds<3){
+  if(steer.warned!==duel.rounds)duel.leave()
+  steer.warned=duel.rounds
+  return
+ }
+ stop()
+ // Distribute cardinal steps in proportion to the camera-relative direction.
+ const angle=steer.angle-view.yaw,x=Math.cos(angle),z=Math.sin(angle)
+ steer.error+=Math.abs(x)/(Math.abs(x)+Math.abs(z))
+ const horizontal=steer.error>=.5
+ if(horizontal)steer.error--
+ const occupied=occupiedTiles()
+ for(const useX of [horizontal,!horizontal]){
+  if(Math.abs(useX?x:z)<.15)continue
+  const nx=hero.x+(useX?Math.sign(x):0),nz=hero.z+(useX?0:Math.sign(z))
+  if(!open(nx,nz)||occupied.has(key(nx,nz)))continue
+  if(duel.leave())path=[{x:nx,z:nz}]
+  break
+ }
+}
 const chatLine=ui('chatLine'),bubble=ui('bubble')
 let bubbleTimer
 chatLine.onkeydown=e=>{
@@ -2919,6 +3026,7 @@ duel.onCharge=(steps,duration,target)=>{
  hero.dash={start:performance.now(),duration,points,target}
 }
 function tick(){
+ steerPlayer()
  if(!duel.locked){
   if(duel.action){
    path=duel.approach(occupiedTiles())

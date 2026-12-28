@@ -64,7 +64,7 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();pointer=null;pressedControl=null}
+onblur=()=>{resetTouch();keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -1668,7 +1668,78 @@ function radar(){
  ui('radar').setAttribute('viewBox',[x-20,z-20,40,40].join(' '))
  ui('radar').innerHTML=art+'<g transform="translate('+x+' '+z+') rotate('+(-view.yaw*180/Math.PI)+')"><path d="M0 -4L1.8 .8L0 0L-1.8 .8Z" fill="white" stroke="#172627" stroke-width=".38"/></g><text x="'+x+'" y="'+(z-16)+'" text-anchor="middle" font-size="3.5" fill="white">N</text>'
 }
-ui('mini').onclick=()=>toggleMap()
+const mini=ui('mini'),stick=ui('stick')
+let dragCamera=null,rotated=false,steer=null
+function resetTouch(){
+ dragCamera=steer=null
+ stick.children[0].style.transform=''
+}
+mini.onpointerdown=e=>{
+ if(dragCamera)return
+ rotated=false
+ if(e.pointerType==='mouse')return
+ dragCamera={id:e.pointerId,x:e.clientX,y:e.clientY,...view}
+ mini.setPointerCapture(e.pointerId)
+}
+mini.onpointermove=e=>{
+ if(dragCamera?.id!==e.pointerId)return
+ const dx=e.clientX-dragCamera.x,dy=e.clientY-dragCamera.y
+ if(!rotated&&Math.hypot(dx,dy)<6)return
+ rotated=true
+ view.yaw=dragCamera.yaw+dx*.014
+ view.pitch=T.MathUtils.clamp(dragCamera.pitch-dy*.008,.45,1.38)
+ radar()
+}
+mini.onlostpointercapture=mini.onpointercancel=mini.onpointerup=e=>{
+ if(dragCamera?.id===e.pointerId)dragCamera=null
+}
+mini.oncontextmenu=e=>e.preventDefault()
+mini.onclick=e=>{if(!rotated||e.detail===0)toggleMap();rotated=false}
+ui('zoomIn').onclick=()=>{zoom=Math.max(7,zoom-2)}
+ui('zoomOut').onclick=()=>{zoom=Math.min(58,zoom+2)}
+stick.onpointerdown=e=>{
+ if(steer)return
+ const r=stick.getBoundingClientRect()
+ steer={id:e.pointerId,x:r.left+r.width/2,y:r.top+r.height/2,radius:r.width*.27,error:0}
+ stick.setPointerCapture(e.pointerId)
+ stick.onpointermove(e)
+}
+stick.onpointermove=e=>{
+ if(steer?.id!==e.pointerId)return
+ const dx=e.clientX-steer.x,dy=e.clientY-steer.y
+ const length=Math.hypot(dx,dy),scale=steer.radius/Math.max(length,steer.radius)
+ stick.children[0].style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
+ steer.active=length>steer.radius*.27
+ steer.angle=Math.atan2(dy,dx)
+}
+stick.onlostpointercapture=stick.onpointerup=stick.onpointercancel=e=>{
+ if(steer?.id!==e.pointerId)return
+ steer=null
+ stick.children[0].style.transform=''
+}
+function steerPlayer(){
+ if(!steer?.active)return
+ if(atlas.open||ui('chest').open)return resetTouch()
+ if(duel.locked&&duel.rounds<3){
+  if(steer.warned!==duel.rounds)duel.leave()
+  steer.warned=duel.rounds
+  return
+ }
+ stop()
+ // Distribute cardinal steps in proportion to the camera-relative direction.
+ const angle=steer.angle-view.yaw,x=Math.cos(angle),z=Math.sin(angle)
+ steer.error+=Math.abs(x)/(Math.abs(x)+Math.abs(z))
+ const horizontal=steer.error>=.5
+ if(horizontal)steer.error--
+ const occupied=occupiedTiles()
+ for(const useX of [horizontal,!horizontal]){
+  if(Math.abs(useX?x:z)<.15)continue
+  const nx=hero.x+(useX?Math.sign(x):0),nz=hero.z+(useX?0:Math.sign(z))
+  if(!open(nx,nz)||occupied.has(key(nx,nz)))continue
+  if(duel.leave())path=[{x:nx,z:nz}]
+  break
+ }
+}
 const chatLine=ui('chatLine'),bubble=ui('bubble')
 let bubbleTimer
 chatLine.onkeydown=e=>{
@@ -1707,6 +1778,7 @@ duel.onCharge=(steps,duration,target)=>{
  hero.dash={start:performance.now(),duration,points,target}
 }
 function tick(){
+ steerPlayer()
  if(!duel.locked){
   if(duel.action){
    path=duel.approach(occupiedTiles())
