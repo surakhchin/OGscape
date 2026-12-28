@@ -21,7 +21,21 @@ button:hover{background:#496452}
 button:disabled,select:disabled{opacity:.55}
 .splat{position:fixed;transform:translate(-50%,-50%);background:#952e26;color:white;padding:5px 9px;border:2px solid #ffd584;border-radius:50%;pointer-events:none;font:bold 16px Georgia}
 
-#pk{position:fixed;right:16px;top:16px}
+#settings{position:fixed;right:16px;top:16px;z-index:5}
+#settingsToggle{width:44px;height:44px;display:grid;place-items:center;color:#ffe398;background:#142322ed;border-radius:8px}
+#settingsToggle[aria-expanded=true]{background:#574626}
+#settingsMenu,#resetDialog{background:#142322fa;color:#ffefd0;border:1px solid #ad915b;border-radius:8px;box-shadow:0 6px 20px #0006}
+#settingsMenu{position:absolute;top:50px;right:0;width:166px;padding:6px}
+#settingsMenu:not([hidden]){display:grid;gap:5px}
+#settingsMenu button,#resetDialog button{min-height:42px}
+#resetCharacter{color:#ffb2a3;border-color:#ad7062}
+#resetDialog{width:min(320px,80vw);padding:18px;line-height:1.45}
+#resetDialog::backdrop{background:#09131099}
+#resetDialog h2{margin:0;color:#ffe398;font-size:20px}
+#resetDialog form{display:flex;gap:10px}
+#resetDialog button{flex:1}
+#confirmReset{background:#812f28;border-color:#ed9381;color:white}
+#resetError{color:#ffb2a3}
 footer{right:344px}
 aside{position:fixed;bottom:16px;right:16px;width:312px;background:#142322f7;border:1px solid #ad915b;border-radius:7px;box-shadow:0 5px 24px #0006;overflow:hidden}
 nav{position:static;display:flex;gap:0;border-bottom:1px solid #90784c}
@@ -36,6 +50,7 @@ nav,#itemTools{flex:none}
 #itemMenu button:not([hidden]){display:block;width:100%;text-align:left;border:0;margin-top:3px}
 .loot{position:fixed;transform:translate(-50%,5px);border:1px solid #c99a50;background:#1f291eeb;padding:2px 6px;color:#ffe195;font-size:12px;white-space:nowrap}
 .loot svg{width:19px;height:19px;vertical-align:middle;margin-right:4px}
+.loot.upgrade{color:#99ffae;border-color:#82d995}
 .loot:hover{background:#664926}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 .slot{background:linear-gradient(#2d4038,#21332e);border:1px solid #655f45;position:relative;padding:4px 0;font-size:12px;min-height:61px;border-radius:4px;box-sizing:border-box}
@@ -47,7 +62,7 @@ nav,#itemTools{flex:none}
 .row small{display:block;margin-top:4px}
 h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
 #hint{margin-top:10px;display:block;line-height:1.35}
-.enemyTag,.splat{z-index:0}aside,header,footer,#pk{z-index:1}
+.enemyTag,.splat{z-index:0}aside,header,footer{z-index:1}
 @media(max-width:740px){footer{right:8px;bottom:8px;left:8px}footer small{display:none}aside{bottom:78px;right:8px;width:min(312px,96vw)}header,footer{font-size:13px;padding:6px}aside:has(nav .active){height:min(414px,50dvh)}}
 #choices{position:fixed;z-index:5;padding:6px;background:#122422;border:1px solid #d3b477;border-radius:5px;box-shadow:0 5px 20px #0008}
 #choices button{display:block;text-align:left;width:100%;border:none;margin:2px 0}
@@ -252,7 +267,21 @@ summary{cursor:pointer}
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
 <div id="vitals" title="Average of all skills"><span id="sigil"></span><span id="level"></span><span id="life"></span></div>
 <header><b>OGscape</b><button id="statusToggle" aria-expanded="true" aria-controls="statusDetails">OGscape</button><div id="statusDetails"><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
-<button id="pk">Disable PvP</button>
+<div id="settings">
+ <button id="settingsToggle" aria-label="Settings" aria-expanded="false" aria-controls="settingsMenu" title="Settings">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
+ </button>
+ <div id="settingsMenu" hidden>
+  <button id="pk">Disable PvP</button>
+  <button id="resetCharacter">Reset character</button>
+ </div>
+</div>
+<dialog id="resetDialog" aria-labelledby="resetTitle" aria-describedby="resetText">
+ <h2 id="resetTitle">Reset your character?</h2>
+ <p id="resetText">This permanently replaces your progress in this browser. You’ll lose your gear, gold, chest contents and XP. You’ll restart in Alderford with all skills at level 10 and the original starter items.</p>
+ <p id="resetError" role="alert" hidden></p>
+ <form method="dialog"><button autofocus>Cancel</button><button type="button" id="confirmReset">Yes, reset</button></form>
+</dialog>
 <aside><nav aria-label="Character"><button>Items</button><button>Combat</button><button>Spells</button></nav>
 <div id="panel"></div>
 <div id="itemTools"><button id="hideBag" aria-controls="panel" title="Minimize panel">Hide</button>
@@ -802,6 +831,16 @@ class Duel {
   pile.items.set(item,(pile.items.get(item)||0)+amount)
   this.ground.set(id,pile)
   return pile
+ }
+ // Sort a copy so preview priority never changes pickup or auto-equip order.
+ previewLoot(pile){
+  return Array.from(pile.items,([name,count])=>{
+   const gear=catalog[name]||pinned.includes(name)||Object.hasOwn(this.armor,name)
+   const upgrade=!!gear&&this.compareGear(name)?.verdict==='Upgrade'
+   const priority=upgrade?4:gear?3:name==='Coins'?2:Object.hasOwn(pocketFor,name)||name==='Pie'?1:0
+   const value=(prices[name]??1)*count
+   return {name,count,upgrade,priority,value}
+  }).sort((a,b)=>b.priority-a.priority||b.value-a.value)
  }
  collectNearby(){
   const picked=new Map(),changed=[]
@@ -1394,6 +1433,9 @@ const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
+ if(ui('resetDialog').open)return
+ if(e.key==='Escape')showSettings(false)
+ if(e.key==='Enter'&&e.target.matches('#settings button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
  if(ui('atlas').open||ui('chest').open)return
  if(e.key==='Enter'&&!e.repeat){
@@ -2164,7 +2206,42 @@ duel.onXP=(skills,amount,levels)=>{
 let path=[],interactionTarget=null,afterDoor=null
 function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null;duel.opener=null}
 hero.pk=true
+function showSettings(open){
+ ui('settingsMenu').hidden=!open
+ ui('settingsToggle').setAttribute('aria-expanded',String(open))
+ if(open)ui('travel').open=false
+}
+ui('settingsToggle').onclick=()=>showSettings(ui('settingsMenu').hidden)
+document.addEventListener('pointerdown',e=>{
+ if(!ui('settingsMenu').hidden&&!ui('settings').contains(e.target))showSettings(false)
+})
+ui('resetCharacter').onclick=()=>{
+ showSettings(false)
+ keys.clear()
+ resetTouch()
+ ui('resetError').hidden=true
+ ui('resetDialog').showModal()
+}
+ui('confirmReset').onclick=()=>{
+ const fresh=new Duel({},{})
+ fresh.starterKit()
+ try{
+  if(localStorage.getItem(saveKey)!==lastSave){
+   throw new Error('Save changed')
+  }
+  localStorage.removeItem('ogscape.skills.v1')
+  localStorage.setItem(saveKey,fresh.progress())
+ }catch{
+  ui('resetError').textContent='Could not reset. Reload to check for a newer save and make sure browser storage is enabled.'
+  ui('resetError').hidden=false
+  return
+ }
+ // Prevent pagehide from writing the previous character over the starter kit.
+ saving=false
+ location.reload()
+}
 ui('pk').onclick=()=>{
+ showSettings(false)
  if(!safe(hero))return say('Return to a sanctuary to change PvP status.')
  hero.pk=!hero.pk;stop()
  ui('pk').textContent=hero.pk?'Disable PvP':'Enable PvP'
@@ -2481,6 +2558,7 @@ function refresh(){
  const state=JSON.stringify([tab,viewItem,d.bagOrder,d.locations,d.xp,d.fitted,d.prayer,[...d.owned],w,off,d.armor,d.goods,d.food,d.stock,d.style,d.locked,d.spell,d.bowMode,d.staffMelee])
  if(state===previous)return
  previous=state
+ for(const pile of lootLabels.keys())showLoot(pile)
  updateKit()
  for(const b of tabs)b.classList.toggle('active',tab===b.textContent)
  ui('itemTools').hidden=!tab
@@ -2653,7 +2731,8 @@ for(const [id,tipId] of [['panel','bagTip'],['wares','shopTip']]){
 }
 const lootLabels=new Map()
 const itemName=n=>colors[n]?n+' rune':({Pie:'Apple pie',Bronze:'Bronze bar',Steel:'Steel bar',Ingot:'Silver ingot'})[n]||duel.gearName(n)
-const contents=pile=>[...pile.items].map(([n,count])=>itemName(n)+(count>1?' × '+count:'')).join(', ')
+const lootText=({name,count})=>itemName(name)+(count>1?' × '+count:'')
+const contents=pile=>duel.previewLoot(pile).map(lootText).join(', ')
 function inspectItem(n){
  const info=catalog[duel.fitted[n]||n]?.detail||descriptions[n]||'Used for '+Object.keys(recipes).filter(spell=>n in recipes[spell]).join(', ')+'.'
  say(itemName(n)+' · '+duel.count(n)+' held · '+info)
@@ -2668,8 +2747,14 @@ function showLoot(pile){
   el.onclick=()=>walkTo(pile,pile)
   el.oncontextmenu=e=>{e.preventDefault();say('On the ground · '+contents(pile))}
  }
- el.innerHTML=icon(pile.items.keys().next().value)+'<span>'+(pile.items.size>1?'Pick up all ('+pile.items.size+')':contents(pile))+'</span>'
- el.title='Pick up '+contents(pile)
+ const items=duel.previewLoot(pile),top=items[0]
+ if(!top)return
+ const more=items.length>1?' +'+(items.length-1)+' more':''
+ const label=(top.upgrade?'↑ ':'')+lootText(top)+more
+ const markup=icon(top.name)+'<span>'+label+'</span>'
+ if(el.lootMarkup!==markup){el.innerHTML=markup;el.lootMarkup=markup}
+ el.classList.toggle('upgrade',top.upgrade)
+ el.title='Pick up '+items.map(lootText).join(', ')
 }
 ui('panel').oncontextmenu=e=>{
  if(bagTouch)return e.preventDefault()

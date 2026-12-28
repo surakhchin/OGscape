@@ -76,6 +76,9 @@ const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
+ if(ui('resetDialog').open)return
+ if(e.key==='Escape')showSettings(false)
+ if(e.key==='Enter'&&e.target.matches('#settings button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
  if(ui('atlas').open||ui('chest').open)return
  if(e.key==='Enter'&&!e.repeat){
@@ -846,7 +849,42 @@ duel.onXP=(skills,amount,levels)=>{
 let path=[],interactionTarget=null,afterDoor=null
 function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null;duel.opener=null}
 hero.pk=true
+function showSettings(open){
+ ui('settingsMenu').hidden=!open
+ ui('settingsToggle').setAttribute('aria-expanded',String(open))
+ if(open)ui('travel').open=false
+}
+ui('settingsToggle').onclick=()=>showSettings(ui('settingsMenu').hidden)
+document.addEventListener('pointerdown',e=>{
+ if(!ui('settingsMenu').hidden&&!ui('settings').contains(e.target))showSettings(false)
+})
+ui('resetCharacter').onclick=()=>{
+ showSettings(false)
+ keys.clear()
+ resetTouch()
+ ui('resetError').hidden=true
+ ui('resetDialog').showModal()
+}
+ui('confirmReset').onclick=()=>{
+ const fresh=new Duel({},{})
+ fresh.starterKit()
+ try{
+  if(localStorage.getItem(saveKey)!==lastSave){
+   throw new Error('Save changed')
+  }
+  localStorage.removeItem('ogscape.skills.v1')
+  localStorage.setItem(saveKey,fresh.progress())
+ }catch{
+  ui('resetError').textContent='Could not reset. Reload to check for a newer save and make sure browser storage is enabled.'
+  ui('resetError').hidden=false
+  return
+ }
+ // Prevent pagehide from writing the previous character over the starter kit.
+ saving=false
+ location.reload()
+}
 ui('pk').onclick=()=>{
+ showSettings(false)
  if(!safe(hero))return say('Return to a sanctuary to change PvP status.')
  hero.pk=!hero.pk;stop()
  ui('pk').textContent=hero.pk?'Disable PvP':'Enable PvP'
@@ -1163,6 +1201,7 @@ function refresh(){
  const state=JSON.stringify([tab,viewItem,d.bagOrder,d.locations,d.xp,d.fitted,d.prayer,[...d.owned],w,off,d.armor,d.goods,d.food,d.stock,d.style,d.locked,d.spell,d.bowMode,d.staffMelee])
  if(state===previous)return
  previous=state
+ for(const pile of lootLabels.keys())showLoot(pile)
  updateKit()
  for(const b of tabs)b.classList.toggle('active',tab===b.textContent)
  ui('itemTools').hidden=!tab
@@ -1335,7 +1374,8 @@ for(const [id,tipId] of [['panel','bagTip'],['wares','shopTip']]){
 }
 const lootLabels=new Map()
 const itemName=n=>colors[n]?n+' rune':({Pie:'Apple pie',Bronze:'Bronze bar',Steel:'Steel bar',Ingot:'Silver ingot'})[n]||duel.gearName(n)
-const contents=pile=>[...pile.items].map(([n,count])=>itemName(n)+(count>1?' × '+count:'')).join(', ')
+const lootText=({name,count})=>itemName(name)+(count>1?' × '+count:'')
+const contents=pile=>duel.previewLoot(pile).map(lootText).join(', ')
 function inspectItem(n){
  const info=catalog[duel.fitted[n]||n]?.detail||descriptions[n]||'Used for '+Object.keys(recipes).filter(spell=>n in recipes[spell]).join(', ')+'.'
  say(itemName(n)+' · '+duel.count(n)+' held · '+info)
@@ -1350,8 +1390,14 @@ function showLoot(pile){
   el.onclick=()=>walkTo(pile,pile)
   el.oncontextmenu=e=>{e.preventDefault();say('On the ground · '+contents(pile))}
  }
- el.innerHTML=icon(pile.items.keys().next().value)+'<span>'+(pile.items.size>1?'Pick up all ('+pile.items.size+')':contents(pile))+'</span>'
- el.title='Pick up '+contents(pile)
+ const items=duel.previewLoot(pile),top=items[0]
+ if(!top)return
+ const more=items.length>1?' +'+(items.length-1)+' more':''
+ const label=(top.upgrade?'↑ ':'')+lootText(top)+more
+ const markup=icon(top.name)+'<span>'+label+'</span>'
+ if(el.lootMarkup!==markup){el.innerHTML=markup;el.lootMarkup=markup}
+ el.classList.toggle('upgrade',top.upgrade)
+ el.title='Pick up '+items.map(lootText).join(', ')
 }
 ui('panel').oncontextmenu=e=>{
  if(bagTouch)return e.preventDefault()

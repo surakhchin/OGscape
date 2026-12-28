@@ -515,6 +515,16 @@ export class Duel {
   this.ground.set(id,pile)
   return pile
  }
+ // Sort a copy so preview priority never changes pickup or auto-equip order.
+ previewLoot(pile){
+  return Array.from(pile.items,([name,count])=>{
+   const gear=catalog[name]||pinned.includes(name)||Object.hasOwn(this.armor,name)
+   const upgrade=!!gear&&this.compareGear(name)?.verdict==='Upgrade'
+   const priority=upgrade?4:gear?3:name==='Coins'?2:Object.hasOwn(pocketFor,name)||name==='Pie'?1:0
+   const value=(prices[name]??1)*count
+   return {name,count,upgrade,priority,value}
+  }).sort((a,b)=>b.priority-a.priority||b.value-a.value)
+ }
  collectNearby(){
   const picked=new Map(),changed=[]
   for(const [id,pile] of this.ground){

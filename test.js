@@ -1238,3 +1238,17 @@ for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].e
  assert.equal(fresh.level('Magic'),17)
  assert.equal(fresh.level('Attack'),10)
 }
+
+{
+ const d=setup()
+ d.starterKit()
+ d.give('Dragon helm',1)
+ const pile={items:new Map([['Crystal',50],['Apple',3],['Coins',12],['Rune helm',1],['Steel boots',1],['Mithril mail',1]])}
+ const preview=d.previewLoot(pile)
+ assert.deepEqual(preview.map(item=>item.name),['Mithril mail','Steel boots','Rune helm','Coins','Apple','Crystal'])
+ assert(preview[0].upgrade)
+ assert.equal(pile.items.keys().next().value,'Crystal')
+ d.give('Dragon boots',1)
+ d.give('Dragon mail',1)
+ assert.equal(d.previewLoot(pile)[0].name,'Rune helm')
+}
