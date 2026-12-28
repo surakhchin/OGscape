@@ -173,6 +173,54 @@ export class Duel {
   for(const slot in this.armor)this.armor[slot]=true
 
  }
+ // Save only character progress. The world and combat state start fresh.
+ progress(){
+  const {xp,goods,stock,food,armor,fitted,locations,bagOrder,loot,wins,
+   weapon,shield,style,spell,staffMelee,bowMode,prayer}=this
+  return JSON.stringify({xp,goods,stock,food,armor,fitted,locations,bagOrder,loot,wins,
+   weapon,shield,style,spell,staffMelee,bowMode,prayer,owned:[...this.owned],vault:Object.fromEntries(this.vault)})
+ }
+ restoreSkills(xp){
+  for(const skill in this.xp){
+   const value=xp?.[skill]
+   if(Number.isFinite(value)&&value>=0)this.xp[skill]=Math.max(threshold(10),Math.min(threshold(99),value))
+  }
+  this.player.hp=this.maxHP
+ }
+ restoreProgress(data){
+  // Validate before changing the starter kit. Only known item names reach the UI.
+  const count=n=>Number.isSafeInteger(n)&&n>=0
+  const record=o=>o&&typeof o==='object'&&!Array.isArray(o)
+  if(!record(data)||![data.goods,data.stock,data.xp,data.fitted,data.armor,data.locations,data.vault,data.loot].every(record)
+   ||!Array.isArray(data.owned)||!Array.isArray(data.bagOrder)||!count(data.food)||!count(data.goods.Coins)
+   ||![data.goods,data.stock,data.vault,data.loot].every(o=>Object.values(o).every(count)))return false
+  const slots=new Set([...pinned,...Object.keys(this.armor)])
+  const known=n=>typeof n==='string'&&(slots.has(n)||Object.hasOwn(this.goods,n)||Object.hasOwn(pocketFor,n))
+  for(const field of ['goods','stock']){
+   for(const n in this[field])this[field][n]=data[field][n]??0
+  }
+  this.food=data.food
+  this.wins=count(data.wins)?data.wins:0
+  this.owned=new Set(data.owned.filter(n=>slots.has(n)))
+  this.vault=new Map(Object.entries(data.vault).filter(([n,q])=>known(n)&&q))
+  this.loot=Object.fromEntries(Object.entries(data.loot).filter(([n])=>Object.hasOwn(prices,n)))
+  this.bagOrder=data.bagOrder.map(n=>known(n)?n:null)
+  for(const n in pocketFor)this.locations[n]=data.locations[n]===pocketFor[n]?pocketFor[n]:''
+  this.fitted={}
+  for(const [slot,n] of Object.entries(data.fitted)){
+   if(slots.has(slot)&&typeof n==='string'&&catalog[n]?.slot===slot&&this.goods[n]>0)this.fitted[slot]=n
+  }
+  for(const n in this.armor)this.armor[n]=data.armor[n]===true&&!!this.count(n)
+  this.weapon=weapons.includes(data.weapon)&&this.count(data.weapon)?data.weapon:null
+  this.shield=data.shield===true&&!this.twoHands&&!!this.count('Shield')
+  if(['Controlled','Aggressive','Accurate','Defensive'].includes(data.style))this.style=data.style
+  if(typeof data.bowMode==='string'&&Object.hasOwn(bowModes,data.bowMode))this.bowMode=data.bowMode
+  if(typeof data.spell==='string'&&Object.hasOwn(recipes,data.spell))this.spell=data.spell
+  this.staffMelee=data.staffMelee===true
+  if(['Melee','Magic','Range'].includes(data.prayer))this.prayer=data.prayer
+  this.restoreSkills(data.xp)
+  return true
+ }
  level(skill){return skillLevel(this.xp[skill])}
  get characterLevel(){
   const skills=Object.keys(this.xp)

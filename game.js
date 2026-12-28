@@ -807,16 +807,36 @@ function animate(a,b,kind,damage,maximum,absorbed,special){
 const duel=new Duel(hero,bot,say,animate)
 duel.enemies=enemies
 duel.starterKit()
-const skillSave='ogscape.skills.v1'
-let savedSkills=true,xpTimer
+const saveKey='ogscape.character.v1'
+let lastSave=null,saving=true,xpTimer
+function pauseSaving(message){
+ saving=false
+ say(message,'warning')
+}
 try{
- const stats=JSON.parse(localStorage.getItem(skillSave)||'{}')
- for(const skill in duel.xp)if(Number.isInteger(stats[skill])&&stats[skill]>=0)duel.xp[skill]=Math.max(threshold(10),Math.min(threshold(99),stats[skill]))
-}catch{savedSkills=false}
-hero.hp=duel.maxHP
+ lastSave=localStorage.getItem(saveKey)
+ if(lastSave===null){
+  duel.restoreSkills(JSON.parse(localStorage.getItem('ogscape.skills.v1')||'{}'))
+ }else if(!duel.restoreProgress(JSON.parse(lastSave))){
+  pauseSaving('Could not read your character. Original save preserved. Saving paused.')
+ }
+}catch{pauseSaving('Browser save unavailable. Progress will only last this session.')}
+function saveProgress(){
+ if(!saving)return
+ const next=duel.progress()
+ if(next===lastSave)return
+ try{
+  if(localStorage.getItem(saveKey)!==lastSave){
+   return pauseSaving('Another tab saved your character. Reload to continue saving.')
+  }
+  localStorage.setItem(saveKey,next)
+  lastSave=next
+ }catch{pauseSaving('Browser storage unavailable. New progress cannot be saved.')}
+}
+globalThis.addEventListener?.('pagehide',saveProgress)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProgress()})
 for(const enemy of enemies)duel.scaleEnemy(enemy)
 duel.onXP=(skills,amount,levels)=>{
- try{localStorage.setItem(skillSave,JSON.stringify(duel.xp))}catch{savedSkills=false}
  const toast=ui('xpGain')
  toast.textContent=levels.length?'Level up · '+levels.join(' · '):'+'+amount+' XP · '+skills.join(' / ')
  toast.hidden=false
@@ -1134,6 +1154,7 @@ function showBarrier(){
  life.style.setProperty('--barrier',duel.barrier*unit+'px')
 }
 function refresh(){
+ saveProgress()
  showBarrier()
  refreshCombat()
  const d=duel,w=d.weapon,off=d.shield?'Shield':null,panel=ui('panel')
@@ -1177,7 +1198,7 @@ function refresh(){
    const level=d.level(skill),start=threshold(level),next=threshold(level+1)
    body+='<div class="skill" title="'+info[skill]+'"><span>'+skill+' · '+level+'</span><small>'+(level===99?'Max level':xp+' / '+next+' XP')+'</small><progress max="'+(next-start)+'" value="'+(level===99?next-start:xp-start)+'"></progress></div>'
   }
-  hint='Hitpoints gain 1 XP per damage dealt and 2 max HP per level. Attack, Ranged and Magic upgrade your sword, bow and staff at 11, 13 and 16. Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. Controlled splits XP. Bows and spells train their own skills. '+(savedSkills?'Skills save on this device.':'Skills last for this session.')
+  hint='Hitpoints gain 1 XP per damage dealt and 2 max HP per level. Attack, Ranged and Magic upgrade your sword, bow and staff at 11, 13 and 16. Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. Controlled splits XP. Bows and spells train their own skills. '+(saving?'Character autosaves in this browser.':'Saving paused for this session.')
  }else if(tab==='Items'){
   const slots=backpack||d.itemsIn(viewItem)
   const status=(d.gearName(w)||'Unarmed')+(off?' + Shield':'')

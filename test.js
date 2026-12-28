@@ -1197,3 +1197,44 @@ for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].e
  assert(d.leave())
  assert.equal(messages.filter(([,tone])=>tone==='warning').length,4)
 }
+
+// A reload keeps possessions and fractional XP, never the encounter or position.
+{
+ const d=setup()
+ d.starterKit()
+ d.give('Dragon longbow',1)
+ d.equip('Bow')
+ d.give('Rune helm',1)
+ d.give('Copper',4)
+ d.player.x=-5
+ assert(d.trade('store','Copper',2))
+ d.player.x=12
+ d.player.hp=2
+ d.stock.Arrows=0
+ d.moveStack('Air')
+ d.goods.Coins=0
+ d.food=0
+ d.xp.Defence+=.25
+ d.xp.Hitpoints=threshold(14)
+ d.xp.Mining=threshold(15)
+ d.loot.Copper=2
+ d.locked=true
+ d.bagOrder=[null,'Copper','Air']
+ const fresh=setup()
+ fresh.starterKit()
+ fresh.player.x=-5
+ assert(fresh.restoreProgress(JSON.parse(d.progress())))
+ assert.equal(fresh.progress(),d.progress())
+ assert.equal(fresh.player.x,-5)
+ assert.equal(fresh.player.hp,fresh.maxHP)
+ assert(!fresh.locked&&!fresh.shield)
+ assert.equal(fresh.vault.get('Copper'),2)
+ assert.equal(fresh.gearName('Bow'),'Dragon longbow')
+ assert.equal(fresh.xp.Defence,d.xp.Defence)
+ assert.equal(fresh.level('Mining'),15)
+ assert(!fresh.restoreProgress({goods:{Coins:2}}))
+ assert.equal(fresh.goods.Coins,0)
+ fresh.restoreSkills({Magic:threshold(17),Attack:-9})
+ assert.equal(fresh.level('Magic'),17)
+ assert.equal(fresh.level('Attack'),10)
+}
