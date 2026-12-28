@@ -992,7 +992,7 @@ ui('hideBag').onclick=()=>{
  selectTab('')
 }
 for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
-let statusOpen=true,stylesOpen=true
+let statusOpen=false,stylesOpen=false
 ui('statusToggle').onclick=()=>{
  statusOpen=!statusOpen
  ui('statusToggle').setAttribute('aria-expanded',String(statusOpen))
@@ -1709,8 +1709,9 @@ ui('chart').onkeydown=e=>{
 }
 
 const journeys=[
- ['Town · Market',chests[0]],['Quarry · Mine copper',copper],['Farm · Harvest grain',sites.find(p=>p.job==='Grain')],['Farm · Bake apple pie',oven],
- ['Forge · Smelt ore',forge],['Deepforge · Iron & silver',iron],['Cinderpeak · Dragon',{x:39,z:-33}],
+ ['Town · Market',chests[0]],['Brim the Dragon',{x:39,z:-33}],
+ ['Quarry · Mine copper',copper],['Farm · Harvest grain',sites.find(p=>p.job==='Grain')],['Farm · Bake apple pie',oven],
+ ['Forge · Smelt ore',forge],['Deepforge · Iron & silver',iron],
  ['NW · Dawnwatch vault',chests[4]],['NE · Hushwick',{x:13,z:-33}],
  ['SW · Reedmire',{x:-39,z:33}],['SE · Rest at the inn',innDestination],
  ['House · Shared storage',chests[1]],

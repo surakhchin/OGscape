@@ -266,7 +266,7 @@ summary{cursor:pointer}
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
 <div id="vitals" title="Average of all skills"><span id="sigil"></span><span id="level"></span><span id="life"></span></div>
-<header><b>OGscape</b><button id="statusToggle" aria-expanded="true" aria-controls="statusDetails">OGscape</button><div id="statusDetails"><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
+<header><b>OGscape</b><button id="statusToggle" aria-expanded="false" aria-controls="statusDetails">OGscape</button><div id="statusDetails"><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
 <div id="settings">
  <button id="settingsToggle" aria-label="Settings" aria-expanded="false" aria-controls="settingsMenu" title="Settings">
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
@@ -2349,7 +2349,7 @@ ui('hideBag').onclick=()=>{
  selectTab('')
 }
 for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
-let statusOpen=true,stylesOpen=true
+let statusOpen=false,stylesOpen=false
 ui('statusToggle').onclick=()=>{
  statusOpen=!statusOpen
  ui('statusToggle').setAttribute('aria-expanded',String(statusOpen))
@@ -3066,8 +3066,9 @@ ui('chart').onkeydown=e=>{
 }
 
 const journeys=[
- ['Town · Market',chests[0]],['Quarry · Mine copper',copper],['Farm · Harvest grain',sites.find(p=>p.job==='Grain')],['Farm · Bake apple pie',oven],
- ['Forge · Smelt ore',forge],['Deepforge · Iron & silver',iron],['Cinderpeak · Dragon',{x:39,z:-33}],
+ ['Town · Market',chests[0]],['Brim the Dragon',{x:39,z:-33}],
+ ['Quarry · Mine copper',copper],['Farm · Harvest grain',sites.find(p=>p.job==='Grain')],['Farm · Bake apple pie',oven],
+ ['Forge · Smelt ore',forge],['Deepforge · Iron & silver',iron],
  ['NW · Dawnwatch vault',chests[4]],['NE · Hushwick',{x:13,z:-33}],
  ['SW · Reedmire',{x:-39,z:33}],['SE · Rest at the inn',innDestination],
  ['House · Shared storage',chests[1]],
