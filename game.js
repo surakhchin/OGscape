@@ -893,6 +893,11 @@ function selectTab(name){
  refresh()
  ui('panel').scrollTop=0
 }
+ui('hideBag').onclick=()=>{
+ ui('bagTip').hidden=true
+ ui('itemMenu').hidden=true
+ selectTab('')
+}
 for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
 function combatHeading(d){
  const fixed=d.mode==='Magic'&&d.spellRange(d.spell)[0]===d.maxHit
@@ -1018,7 +1023,6 @@ function refresh(){
  if(!tab)return
  const row=(name,desc,action,active=false,disabled=false)=>'<button class="row '+(active?'active':'')+'" data-action="'+action+'" '+(disabled?'disabled':'')+'>'+(styles[name]||name in bowModes||action.startsWith('staff-')?'':icon(name))+'<span>'+name+'<small>'+desc+'</small></span></button>'
  let body='',hint=''
- ui('itemHint').textContent=({skills:'Click stats to return.',outfit:'Click gear to remove.',runes:'Runes fuel spells automatically.',quiver:'Bow uses arrows automatically.',food:'Click an apple to eat.'})[viewItem]||'Click to use. Drag to swap.'
  if(tab==='Items'&&viewItem==='outfit'){
   const slots=[
    ['Head',d.armor.Helm&&'Helm',1,2],

@@ -59,7 +59,7 @@ h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
 #preview,.enemyTag.selected{background:#302718;color:#ffe39a;border:1px solid #ffda6b}
 #itemTools{display:flex;align-items:center;gap:5px;height:58px;box-sizing:border-box;padding:6px 10px;background:#192f2b;border-top:1px solid #685e43}
 #itemTools[hidden]{display:none}
-#itemTools small{flex:1;font-size:12px;line-height:1.2}
+#itemTools #hideBag{flex:1;height:42px;min-width:48px;font-size:14px;color:#ffe195;border-color:#b79a5f}
 #itemTools button{display:grid;place-items:center;width:36px;height:36px;padding:6px;color:#c7bd9f;border-color:#786d50}
 #itemTools button[aria-pressed=true]{color:#ffe195;border-color:#f3c969;background:#554328;box-shadow:0 0 8px #d3943844}
 #itemTools button svg{height:24px;width:24px;fill:currentColor}
@@ -121,7 +121,7 @@ summary{cursor:pointer}
 #retreat{color:#ffcf69;font-weight:bold}
 #chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
 #bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}
-#itemTools small{font-size:11px}
+
 @media(max-width:800px){#mini{top:118px;right:10px}#radar{width:84px;height:84px}#preview{top:86px;right:102px}}
 @media(max-width:560px){#mini{top:156px}#preview{top:156px}}
 .enemyTag.combatTarget{z-index:1;min-width:114px;text-align:center;white-space:nowrap}
@@ -197,7 +197,7 @@ summary{cursor:pointer}
 <button id="pk">Disable PvP</button>
 <aside><nav aria-label="Character"><button>Items</button><button>Combat</button><button>Spells</button></nav>
 <div id="panel"></div>
-<div id="itemTools"><small id="itemHint">Click gear to equip or an apple to eat. Right-click to inspect or drop.</small>
+<div id="itemTools"><button id="hideBag" aria-controls="panel" title="Minimize backpack">Hide</button>
 <button id="skills" aria-label="Toggle stats" title="Stats" aria-pressed="false" aria-controls="panel"><svg viewBox="0 0 24 24"><path d="M2 21V13H7V21ZM10 21V8H15V21ZM18 21V3H23V21Z"/></svg></button>
 <button id="outfit" aria-label="Toggle equipment" title="Equipment" aria-pressed="false" aria-controls="panel">
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="3.2"/><path d="M7 8Q12 6.7 17 8L21 15L18.6 16.4L15.4 11.8L16.7 23H13L12 16L11 23H7.3L8.6 11.8L5.4 16.4L3 15Z"/></svg>
@@ -2103,6 +2103,11 @@ function selectTab(name){
  refresh()
  ui('panel').scrollTop=0
 }
+ui('hideBag').onclick=()=>{
+ ui('bagTip').hidden=true
+ ui('itemMenu').hidden=true
+ selectTab('')
+}
 for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
 function combatHeading(d){
  const fixed=d.mode==='Magic'&&d.spellRange(d.spell)[0]===d.maxHit
@@ -2228,7 +2233,6 @@ function refresh(){
  if(!tab)return
  const row=(name,desc,action,active=false,disabled=false)=>'<button class="row '+(active?'active':'')+'" data-action="'+action+'" '+(disabled?'disabled':'')+'>'+(styles[name]||name in bowModes||action.startsWith('staff-')?'':icon(name))+'<span>'+name+'<small>'+desc+'</small></span></button>'
  let body='',hint=''
- ui('itemHint').textContent=({skills:'Click stats to return.',outfit:'Click gear to remove.',runes:'Runes fuel spells automatically.',quiver:'Bow uses arrows automatically.',food:'Click an apple to eat.'})[viewItem]||'Click to use. Drag to swap.'
  if(tab==='Items'&&viewItem==='outfit'){
   const slots=[
    ['Head',d.armor.Helm&&'Helm',1,2],
