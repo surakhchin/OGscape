@@ -71,7 +71,18 @@ sun.shadow.normalBias=.025
 sun.shadow.bias=-.0002
 scene.fog=new T.Fog(0x91b8b6,49,97)
 scene.add(sun)
+const zoomKey='ogscape.zoom.v1'
 let zoom=17
+try{
+ const saved=Number(localStorage.getItem(zoomKey))
+ if(saved>=7&&saved<=58)zoom=saved
+}catch{} // Camera controls still work when browser storage is disabled.
+function setZoom(value){
+ const next=T.MathUtils.clamp(value,7,58)
+ if(next===zoom)return
+ zoom=next
+ try{localStorage.setItem(zoomKey,String(zoom))}catch{}
+}
 const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
@@ -110,7 +121,7 @@ function resize(){
 }
 onresize=resize
 resize()
-renderer.domElement.onwheel=e=>{zoom=T.MathUtils.clamp(zoom+e.deltaY*.018,7,58)}
+renderer.domElement.onwheel=e=>setZoom(zoom+e.deltaY*.018)
 const cube=new T.BoxGeometry(),cone=new T.ConeGeometry(.5,1,8),stone=new T.IcosahedronGeometry(.5),materials=new Map()
 // Shared, faceted silhouettes with a unit bounding box.
 function profile(points){
@@ -1897,8 +1908,8 @@ mini.onlostpointercapture=mini.onpointercancel=mini.onpointerup=e=>{
 }
 mini.oncontextmenu=e=>e.preventDefault()
 mini.onclick=e=>{if(!rotated||e.detail===0)toggleMap();rotated=false}
-ui('zoomIn').onclick=()=>{zoom=Math.max(7,zoom-2)}
-ui('zoomOut').onclick=()=>{zoom=Math.min(58,zoom+2)}
+ui('zoomIn').onclick=()=>setZoom(zoom-2)
+ui('zoomOut').onclick=()=>setZoom(zoom+2)
 stick.onpointerdown=e=>{
  if(steer)return
  const r=stick.getBoundingClientRect()
