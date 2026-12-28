@@ -6,6 +6,32 @@ export const clips={
  'Bow:Accurate':[590,340],'Bow:Rapid fire':[395,155],'Bow:Long range':[760,475],
  Bolt:[480,190],Root:[580,315],Weaken:[620,290],Frost:[540,245],Ember:[650,360],Drain:[630,265]
 }
+// Pitch, sideways angle, grip height and forward reach in torso space.
+// Each track passes through wind-up, contact and follow-through.
+const readyGrip=[.46,.53,1.158,.354]
+const swordTracks={
+ 'Melee:Aggressive':[[-.12,.15,1.54,.35],[1.32,.02,1.25,.38],[1.99,-.22,1.09,.34]],
+ 'Melee:Controlled':[[1.29,1.12,1.24,.32],[1.48,0,1.23,.37],[1.55,-1.07,1.21,.32]],
+ 'Melee:Accurate':[[1.51,-.34,1.3,.26],[1.55,-.03,1.28,.41],[1.5,-.02,1.27,.395]],
+ 'Melee:Defensive':[[.26,-1.01,1.33,.31],[.96,-.38,1.29,.35],[.35,.47,1.39,.32]]
+}
+export function swordGrip(clip,elapsed){
+ const track=swordTracks[clip]
+ if(!track||elapsed<=0||elapsed>=clips[clip][0])return readyGrip
+ const [length,release]=clips[clip]
+ // Keep the blade moving through contact, timed to the existing damage frame.
+ const wind=release*.55,end=release+(length-release)*.34
+ const ease=t=>t*t*(3-2*t)
+ if(elapsed<wind)return readyGrip.map((v,i)=>v+(track[0][i]-v)*ease(elapsed/wind))
+ if(elapsed>end)return track[2].map((v,i)=>v+(readyGrip[i]-v)*ease((elapsed-end)/(length-end)))
+ const before=elapsed<release
+ const t=before?(elapsed-wind)/(release-wind):(elapsed-release)/(end-release)
+ return track[1].map((v,i)=>{
+  const velocity=(track[2][i]-track[0][i])/(end-wind)
+  return before?track[0][i]+(v-track[0][i])*ease(t)+velocity*(release-wind)*t*t*(t-1)
+   :v+(track[2][i]-v)*ease(t)+velocity*(end-release)*t*(1-t)**2
+ })
+}
 export function motion(clip,elapsed){
  const [length,release]=clips[clip]
  const t=Math.max(0,Math.min(1,elapsed/length))
@@ -59,4 +85,20 @@ export function collapse(elapsed,role){
  const buckle=ease(0,.4)*(1-ease(.42,.94))
  const impact=Math.sin(Math.PI*ease(.8,1))
  return {fall,buckle,impact,fold:ease(0,.65),settle:ease(.48,1)}
+}
+
+// Ease into and out of a charge, rounding tile corners without skipping the route.
+export function dashPoint(points,progress){
+ const t=Math.max(0,Math.min(1,progress))
+ const last=points.length-1
+ const u=t*t*(3-2*t)*last
+ const i=Math.floor(u+.5),f=u-i+.5
+ const a=points[Math.max(0,i-1)],b=points[i],c=points[Math.min(last,i+1)]
+ const w1=(1-f)**2/2,w2=f*f/2
+ const axis=k=>b[k]+(a[k]-b[k])*w1+(c[k]-b[k])*w2
+ if(i===0||i===last){
+  const p=points[Math.floor(u)],q=points[Math.min(last,Math.floor(u)+1)]
+  return {x:p.x+(q.x-p.x)*(u%1),z:p.z+(q.z-p.z)*(u%1)}
+ }
+ return {x:axis('x'),z:axis('z')}
 }

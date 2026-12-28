@@ -200,6 +200,12 @@ assert(!scout.armor.Helm)
 import {orbit} from './world.js'
 const cameraView={yaw:0,pitch:.68}
 orbit(cameraView,new Set(['ArrowRight','ArrowUp']),100)
+const wasdView={yaw:0,pitch:.68}
+orbit(wasdView,new Set(['KeyD','KeyW']),100)
+assert.deepEqual(wasdView,cameraView)
+orbit(wasdView,new Set(['KeyA','KeyS']),100)
+orbit(wasdView,new Set(['KeyQ']),100)
+assert.deepEqual(wasdView,{yaw:0,pitch:.68})
 assert(cameraView.yaw>0&&cameraView.pitch>.68)
 orbit(cameraView,new Set(['ArrowLeft','ArrowDown']),100)
 assert.equal(cameraView.yaw,0)
@@ -286,7 +292,7 @@ assert.equal(staff.stock.Fire,997)
 
 assert.deepEqual(setup().stock,{Arrows:1000,Air:1000,Fire:1000,Earth:1000,Water:1000})
 
-import {clips,motion} from './motion.js'
+import {clips,motion,swordGrip} from './motion.js'
 import {recipes,bowModes} from './world.js'
 const expectedClips=['Controlled','Aggressive','Accurate','Defensive'].map(name=>'Melee:'+name)
 expectedClips.push('Fist:Jab','Fist:Hook','Fist:Uppercut',...Object.keys(bowModes).map(name=>'Bow:'+name),...Object.keys(recipes))
@@ -466,6 +472,7 @@ for(let level=1;level<=99;level++){
 }
 fresh.player.x=4
 fresh.rival.hp=100
+fresh.style='Controlled'
 fresh.strike(fresh.player,'Melee',4)
 for(const skill of ['Attack','Strength','Defence','Hitpoints'])assert.equal(fresh.xp[skill],threshold(10)+4)
 for(const [style,skill] of [['Aggressive','Strength'],['Accurate','Attack'],['Defensive','Defence']]){
@@ -597,11 +604,11 @@ assert.equal(nearby.ground.size,0)
  assert.equal(shop.characterLevel,10)
  shop.xp.Mining=threshold(15)
  assert.equal(shop.characterLevel,11)
- for(const name of ['Rune greatsword','Steel shield','Adamant axe','Titanium longbow','Mithril swift staff','Iron mail']){
+ for(const name of ['Rune two-handed sword','Steel shield','Adamant axe','Titanium longbow','Mithril swift staff','Iron mail']){
   assert(shop.trade('buy',name))
   shop.fit(name)
   assert.equal(shop.fitted[catalog[name].slot],name)
-  if(name==='Rune greatsword')assert(shop.twoHands&&!shop.shield)
+  if(name==='Rune two-handed sword')assert(shop.twoHands&&!shop.shield)
   if(name==='Steel shield')assert(shop.shield&&!shop.weapon)
   if(name==='Adamant axe')assert(shop.shield&&shop.weapon==='Steel sword')
   if(name==='Titanium longbow'){
@@ -619,7 +626,7 @@ assert.equal(nearby.ground.size,0)
  shop.work('Hide')
  assert.equal(shop.sellLoot(),prices.Scale)
  assert.equal(shop.sellLoot(),0)
- for(const n of ['Rune greatsword','Rune helm','Leather'])assert.equal(shop.count(n),1)
+ for(const n of ['Rune two-handed sword','Rune helm','Leather'])assert.equal(shop.count(n),1)
  assert.equal(shop.count('Iron mail'),2)
  assert.equal(shop.food,301)
  assert.equal(shop.stock.Fire,1001)
@@ -636,11 +643,13 @@ for(const [prayer,kind] of [['Range','Bow'],['Magic','Ember'],['Melee','Melee']]
  assert.equal(d.player.hp,5)
  assert.equal(d.prayer,prayer)
 }
-for(const gear of ['Rune greatsword','Iron shortbow','Rune storm staff']){
+for(const gear of ['Rune two-handed sword','Iron shortbow','Rune storm staff']){
  const d=setup(()=>.99999)
  d.starterKit()
  d.give(gear,1)
  d.fit(gear)
+ if(d.mode==='Magic')d.selectSpell('Bolt')
+ d.bowMode='Accurate'
  d.rival.hp=100
  let critical=false
  d.animate=(a,b,kind,damage,max)=>{critical=max}
@@ -680,6 +689,7 @@ for(const gear of ['Rune greatsword','Iron shortbow','Rune storm staff']){
 {
  const d=setup()
  d.starterKit()
+ d.style='Controlled'
  assert.equal(d.maxHit,9)
  d.style='Aggressive'
  assert.equal(d.maxHit,11)
@@ -721,7 +731,8 @@ for(const role of new Set(spawns.map(s=>s[1]))){
  assert.equal(d.compareGear('Iron helm').verdict,'Downgrade')
  assert.equal(d.compareGear('Rune helm').verdict,'Upgrade')
  const bow=d.compareGear('Rune longbow')
- assert.equal(bow.verdict,'Trade-off')
+ assert.equal(bow.verdict,'Upgrade')
+ assert.equal(d.compareGear('Steel longbow').verdict,'Trade-off')
  assert.equal(bow.baseline,'Steel shortbow')
  assert(bow.rows.find(r=>r.label==='Attack interval').score<0)
  assert.equal(bow.rows.find(r=>r.label==='Range').delta,8)
@@ -766,13 +777,13 @@ for(const role of new Set(spawns.map(s=>s[1]))){
  assert.deepEqual(d.saleLoot,[])
  for(const name of ['Iron shortbow','Rune longbow','Iron shield'])d.place(d.player,name,1,true)
  d.collectNearby()
- assert.equal(d.fitted.Bow,'Steel shortbow')
+ assert.equal(d.fitted.Bow,'Rune longbow')
  assert.equal(d.fitted.Shield,'Rune shield')
- assert(d.itemsIn('').includes('Rune longbow'))
- d.place(d.player,'Rune shortbow',1,true)
- d.collectNearby()
- assert.equal(d.fitted.Bow,'Rune shortbow')
  assert(d.itemsIn('').includes('Steel shortbow'))
+ d.place(d.player,'Dragon shortbow',1,true)
+ d.collectNearby()
+ assert.equal(d.fitted.Bow,'Dragon shortbow')
+ assert(d.itemsIn('').includes('Rune longbow'))
  d.equip('Staff')
  d.equip('Staff')
  assert.equal(d.weapon,'Staff')
@@ -872,7 +883,9 @@ for(const [name,bonus] of [['Staff',0],['Steel swift staff',1],['Rune storm staf
  d.starterKit()
  assert.equal(d.barrier,0)
  d.equip('Shield')
+ assert(d.shield)
  d.equip('Shield')
+ assert(d.shield)
  assert.equal(d.barrier,3)
  d.strike(d.rival,'Melee',8)
  assert.equal(d.barrier,1)
@@ -883,16 +896,22 @@ for(const [name,bonus] of [['Staff',0],['Steel swift staff',1],['Rune storm staf
  d.give('Dragon shield',1)
  d.reset()
  d.equip('Shield')
+ assert(d.shield)
  d.equip('Shield')
+ assert(d.shield)
  assert.equal(d.barrier,0)
  d.player.x=-5
  for(let i=0;i<74;i++)d.tick()
  d.equip('Shield')
+ assert(d.shield)
  d.equip('Shield')
+ assert(d.shield)
  assert.equal(d.barrier,0)
  d.tick()
  d.equip('Shield')
+ assert(d.shield)
  d.equip('Shield')
+ assert(d.shield)
  assert.equal(d.barrier,10)
  d.equip('Bow')
  for(let i=0;i<24;i++)d.tick()
@@ -915,7 +934,7 @@ for(const [name,bonus] of [['Staff',0],['Steel swift staff',1],['Rune storm staf
  assert.deepEqual(hits,[['Root',2,false],['Weaken',2,false],['Bolt',4+d.spellBonus+2,true]])
 }
 
-for(const name of ['Rune greatsword','Titanium longbow']){
+for(const name of ['Rune two-handed sword','Titanium longbow']){
  const d=setup()
  d.starterKit()
  d.give(name,1)
@@ -932,4 +951,249 @@ for(const name of ['Rune greatsword','Titanium longbow']){
  d.equip('Shield')
  assert(d.shield&&!d.weapon)
  assert.equal(d.barrier,1)
+}
+
+{
+ const d=setup(()=>.99)
+ d.starterKit()
+ assert.equal(d.weapon,'Steel sword')
+ assert(d.shield)
+ assert.equal(d.count('Dragon bazooka'),0)
+ const drop=d.rollGear({role:'dragon'})
+ assert.equal(drop,'Dragon bazooka')
+ d.collect(d.place(d.player,drop,1,true))
+ assert.equal(d.weapon,'Steel sword')
+ d.fit(drop)
+ assert(d.launching&&!d.shield)
+ d.bowMode='Accurate'
+ assert.equal(d.maxHit,23)
+ d.rival.hp=100
+ d.stock.Arrows=0
+ assert(d.attack())
+ d.rangedTurn()
+ assert.equal(d.stock.Arrows,0)
+ assert.equal(d.rival.hp,77)
+ d.give('Steel recurve bow',1)
+ d.fit('Steel recurve bow')
+ assert(!d.launching)
+ assert.equal(d.attackBlock,'Out of arrows.')
+ assert(d.itemsIn('').includes('Dragon bazooka'))
+ d.fit('Dragon bazooka')
+ assert(d.launching)
+ d.equip('Shield')
+ assert(!d.launching&&d.shield)
+ d.equip('Bow')
+ assert(d.launching&&!d.shield)
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ assert.equal(d.style,'Aggressive')
+ assert.equal(d.spell,'Root')
+ d.equip('Bow')
+ assert.equal(d.bowMode,'Rapid fire')
+ d.equip('Staff')
+ assert.equal(d.spell,'Root')
+ d.selectSpell('Ember')
+ d.style='Defensive'
+ d.bowMode='Long range'
+ for(const weapon of ['Steel sword','Bow','Staff'])d.equip(weapon)
+ assert.deepEqual([d.style,d.bowMode,d.spell],['Defensive','Long range','Ember'])
+}
+
+// One shortcut press switches weapons and uses the special on the current target.
+{
+ const d=setup(()=>0)
+ d.starterKit()
+ d.rival.hp=200
+ d.rival.x=11
+ d.equip('Bow')
+ assert.equal(d.stock.Arrows,1000)
+ d.attack()
+ d.nextShot=3
+ assert(d.activateSlot('Bow'))
+ assert.equal(d.stock.Arrows,998)
+ assert(!d.activateSlot('Bow'))
+ assert.equal(d.rival.hp,198)
+ d.cooldown=5
+ d.equip('Staff')
+ d.stock.Earth=0
+ assert(!d.activateSlot('Staff'))
+ assert.equal(d.abilityReady.Staff,0)
+ d.stock.Earth=100
+ assert(d.activateSlot('Staff'))
+ assert.equal(d.root,21)
+ const obstacle=new Set(['7,0'])
+ let dash
+ d.onCharge=path=>dash=path
+ assert(d.activateSlot('Steel sword',obstacle))
+ assert(dash.length<=9&&dash.every(p=>!obstacle.has(p.x+','+p.z)))
+ assert.equal(d.rival.hp,191)
+ assert.equal(d.action,'Melee')
+ assert.equal(d.abilityReady['Steel sword'],75)
+ d.tick()
+ assert(d.locked)
+ const rounds=d.rounds
+ d.clock=74
+ assert(!d.activateSlot('Bow'))
+ assert.equal(d.weapon,'Bow')
+ d.clock=75
+ assert(d.activateSlot('Bow'))
+ assert.equal(d.rounds,rounds)
+ assert.equal(d.stock.Arrows,996)
+ d.reset()
+ assert(!d.activateSlot('Staff'))
+ assert.equal(d.abilityReady.Staff,75)
+}
+{
+ const d=setup(()=>0)
+ d.starterKit()
+ d.attack()
+ d.rival.x=54
+ assert(!d.activateSlot('Steel sword'))
+ assert.equal(d.player.x,4)
+ assert.equal(d.abilityReady['Steel sword'],0)
+ d.rival.x=16
+ d.stock.Arrows=1
+ assert(!d.activateSlot('Bow'))
+ assert.equal(d.abilityReady.Bow,0)
+ d.stock.Arrows=10
+ d.tick()
+ assert.equal(d.stock.Arrows,9)
+}
+for(const spell of ['Bolt','Ember','Drain','Frost','Weaken']){
+ const d=setup(()=>.999)
+ d.starterKit()
+ d.player.hp=10
+ d.rival.hp=100
+ d.equip('Staff')
+ d.selectSpell(spell)
+ const max=d.maxHit
+ d.attack()
+ assert(d.activateSlot('Staff'))
+ assert.equal(100-d.rival.hp,Math.ceil(max*1.5))
+ if(spell==='Drain')assert.equal(d.player.hp,14)
+ if(spell==='Weaken')assert.equal(d.weak,61)
+ if(spell==='Frost')assert.equal(d.root,11)
+}
+
+import {dashPoint} from './motion.js'
+{
+ const durations=[]
+ for(const [x,z,tx,tz] of [[4,0,5,0],[4,0,16,0],[2,0,50,0],[-5,0,10,0],[-10,-30,15,-30]]){
+  const d=setup(()=>0)
+  d.starterKit()
+  Object.assign(d.player,{x,z})
+  Object.assign(d.rival,{x:tx,z:tz,hp:100})
+  d.equip('Bow')
+  d.bowMode='Long range'
+  d.attack()
+  let steps
+  d.onCharge=(route,ms)=>{steps=route;durations.push(ms)}
+  assert(d.activateSlot('Steel sword'))
+  assert(canFight(d.player,d.rival))
+  assert(steps.every(tile=>open(tile.x,tile.z)))
+  if(x<0)assert(steps.some(tile=>tile.x===0))
+  assert.equal(d.rival.hp,93)
+  assert(!d.activateSlot('Steel sword'))
+  d.tick()
+  assert.equal(d.rival.hp,93)
+ }
+ assert(durations[0]<durations[1]&&durations[1]<durations[2])
+ const points=[{x:0,z:0},{x:1,z:0},{x:1,z:1},{x:1,z:2}]
+ assert.deepEqual(dashPoint(points,0),points[0])
+ assert.deepEqual(dashPoint(points,1),points.at(-1))
+ let last=points[0]
+ for(let i=1;i<=100;i++){
+  const next=dashPoint(points,i/100)
+  assert(Math.hypot(next.x-last.x,next.z-last.z)<.06)
+  last=next
+ }
+}
+
+// A shortcut selected before combat opens on the enemy actually clicked.
+for(const slot of ['Steel sword','Bow','Staff']){
+ const d=setup(()=>0)
+ d.starterKit()
+ const target={x:11,z:0,hp:100}
+ d.enemies.push(target)
+ d.activateSlot(slot)
+ assert.equal(d.abilityReady[slot],0)
+ assert.equal(d.rival.hp,20)
+ assert(d.target(target))
+ assert(d.attack())
+ assert.equal(d.abilityReady[slot],75)
+ assert.equal(d.opener,null)
+ if(slot==='Bow')assert.equal(d.stock.Arrows,998)
+ if(slot==='Staff')assert.equal(d.root,21)
+ if(slot==='Steel sword')assert(canFight(d.player,target))
+ d.attack()
+ assert.equal(d.stock.Arrows,slot==='Bow'?998:1000)
+}
+{
+ const d=setup(()=>0)
+ d.starterKit()
+ d.rival.x=30
+ d.activateSlot('Staff')
+ d.activateSlot('Bow')
+ d.attack()
+ assert.equal(d.stock.Arrows,1000)
+ d.player.x=9
+ d.tick()
+ assert.equal(d.stock.Arrows,998)
+ assert.equal(d.abilityReady.Staff,0)
+ assert.equal(d.abilityReady.Bow,76)
+}
+
+{
+ const d=setup(()=>0)
+ d.starterKit()
+ d.xp.Ranged=threshold(13)
+ assert.equal(d.gearName('Bow'),'Royal Bow')
+ assert.equal(d.compareGear('Dragon longbow').verdict,'Upgrade')
+ d.give('Dragon longbow',1)
+ assert.equal(d.fitted.Bow,'Dragon longbow')
+ assert.equal(d.compareGear('Rune shortbow').verdict,'Downgrade')
+ d.give('Rune shortbow',1)
+ assert.equal(d.fitted.Bow,'Dragon longbow')
+}
+
+for(const [i,metal] of ['Iron','Steel','Mithril','Adamant','Titanium','Rune','Dragon'].entries()){
+ const name=metal+' bazooka'
+ assert.equal(catalog[name].rank,i+1)
+ assert.equal(catalog[name].power,i+9)
+ assert.equal(Boolean(buyPrices[name]),metal!=='Dragon')
+}
+for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].entries()){
+ for(const tier of [0,1]){
+  const rolls=[tier*.75,.1,(i+.5)/4]
+  const d=setup(()=>rolls.shift())
+  d.starterKit()
+  assert.equal(d.rollGear({role:'dragon'}),(tier?'Dragon ':'Rune ')+type)
+ }
+}
+
+{
+ const poses=new Set()
+ for(const style of ['Aggressive','Controlled','Accurate','Defensive']){
+  const clip='Melee:'+style
+  const [length,release]=clips[clip]
+  assert.deepEqual(swordGrip(clip,0),swordGrip(clip,length))
+  poses.add(swordGrip(clip,release).join(','))
+ }
+ assert.equal(poses.size,4)
+ const d=setup()
+ const messages=[]
+ d.notify=(message,tone)=>messages.push([message,tone])
+ d.locked=true
+ for(const round of [0,0,1,2]){
+  d.rounds=round
+  assert(!d.leave())
+  assert.equal(messages.at(-1)[1],'warning')
+  assert(messages.at(-1)[0].includes(String(3-round)))
+ }
+ d.rounds=3
+ assert(d.leave())
+ assert.equal(messages.filter(([,tone])=>tone==='warning').length,4)
 }

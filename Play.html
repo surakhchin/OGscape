@@ -170,7 +170,8 @@ summary{cursor:pointer}
 #log{line-height:1.35;overflow-wrap:anywhere;max-height:10.8em;overflow:auto;scrollbar-width:thin}
 #log>div{color:#c3cec4}
 #log>div:last-child{color:#fff3d3;font-weight:bold}
-#log>div.warning{color:#ffca74}
+#log>div.warning,#retreat.warning,#lock.warning{color:#ff6868;font-weight:bold;text-shadow:0 1px 2px #180000}
+#retreat.warning{border-left:3px solid #ff5050;padding-left:6px;background:linear-gradient(90deg,#5a080893,transparent)}
 #log>div.upgrade{color:#83ef9c}
 #log>div.speech{color:#97e6f5}
 #log:has(>div:nth-child(5)){margin-block:3px}
@@ -184,8 +185,10 @@ summary{cursor:pointer}
 .slot.dragSource{opacity:.48}
 .slot.dropTarget{border-color:#ffe084;background:#52502e;box-shadow:inset 0 0 0 1px #ffe084}
 #life:after{content:"";position:absolute;inset:0 auto 0 var(--hp);width:var(--barrier);background:white;transition:left .15s,width .15s;z-index:-1}
-#shieldClock:not(:empty){position:absolute;top:2px;right:2px;padding:2px 4px;border-radius:4px;background:#10202bef;color:#ecfaff;font:bold 12px Georgia}
 .splat.blocked{background:#eaf8ff;color:#173446;border-color:white;border-radius:6px}
+.slot .ability{display:block;min-height:16px;margin:3px 2px 1px;border-radius:3px;background:#181f21;color:#ffdf93;font:bold 11px/16px Georgia;white-space:nowrap}
+.splat.specialHit{box-shadow:0 0 13px #ffe38b;border-color:#fff7b9}
+.slot .ability:empty{background:transparent}
 </style>
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
@@ -221,7 +224,7 @@ summary{cursor:pointer}
 </div>
 <button id="mini" title="Open map · Red enemies, gold resources, blue chests" aria-label="Open world map"><svg id="radar" aria-hidden="true"></svg></button>
 <div id="bubble" hidden></div>
-<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · ← → rotate · ↑ ↓ tilt · Scroll to zoom</small></footer>
+<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module">
 const blocked=new Set(), key=(x,z)=>x+','+z
 // The atlas, ground meshes and pathfinder share these regional centers.
@@ -309,6 +312,7 @@ function canFight(player,enemy){
 
 const distance=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.z-b.z)
 const rangedReach=24
+const chargeRange=48
 const rangeDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const bowModes={
  Accurate:{reach:22,ticks:6,accuracy:1},
@@ -317,6 +321,7 @@ const bowModes={
 }
 const pinned=['Steel sword','Shield','Bow','Staff']
 const pocketFor={Air:'runes',Water:'runes',Earth:'runes',Fire:'runes',Arrows:'quiver',Apple:'food'}
+const abilities={'Steel sword':'Charge',Bow:'Double Tap',Staff:'Empower'}
 const weapons=['Steel sword','Bow','Staff']
 const recipes={Bolt:{Air:2,Fire:1},Root:{Air:1,Earth:2},Weaken:{Air:1,Water:2},Frost:{Water:2,Earth:1},Ember:{Fire:3,Air:2},Drain:{Water:1,Earth:2,Fire:1}}
 const threshold=level=>20*level*(level-1)
@@ -342,14 +347,17 @@ for(const [i,metal] of metals.entries()){
  for(const slot of ['Helm','Mail','Greaves','Boots','Shield'])add(slot.toLowerCase(),slot,'Armor')
  add('shortsword','Steel sword','Melee',{speed:1})
  add('longsword','Steel sword','Melee',{power:rank+2})
+ add('scimitar','Steel sword','Melee',{power:rank+1,speed:1})
  add('axe','Steel sword','Melee',{power:rank+3,speed:-1})
- add('greatsword','Steel sword','Melee',{two:true,power:rank+5,speed:-1})
+ add('two-handed sword','Steel sword','Melee',{two:true,power:rank+5,speed:-1})
  add('shortbow','Bow','Bows',{speed:1,two:true})
  add('recurve bow','Bow','Bows',{power:rank+2,two:true})
  add('longbow','Bow','Bows',{power:rank+3,reach:8,speed:-1,two:true})
  add('swift staff','Staff','Staffs',{speed:2,onHit:1})
  add('storm staff','Staff','Staffs',{power:rank+2,onHit:2})
  add('spire staff','Staff','Staffs',{reach:6,power:rank+1,onHit:1})
+ add('bazooka','Bow','Bows',{type:'rocket',power:rank+8,reach:8,speed:-5,two:true})
+ catalog[metal+' bazooka'].detail+=' · Unlimited rockets'
 }
 class Duel {
  constructor(player,rival,notify,animate,random=Math.random){
@@ -366,6 +374,7 @@ class Duel {
   this.barrier=0
   this.barrierUntil=0
   this.shieldReady=0
+  this.abilityReady={'Steel sword':0,Bow:0,Staff:0}
   this.armor={Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false}
   this.stock={Arrows:1000,Air:1000,Fire:1000,Earth:1000,Water:1000}
   this.locations={...pocketFor}
@@ -378,6 +387,9 @@ class Duel {
   this.reset()
  }
  starterKit(){
+  this.style='Aggressive'
+  this.spell='Root'
+  this.bowMode='Rapid fire'
   this.prayer='Melee'
   this.goods.Coins=1000000
   this.food=300
@@ -387,6 +399,7 @@ class Duel {
   this.weapon='Steel sword'
   this.shield=true
   for(const slot in this.armor)this.armor[slot]=true
+
  }
  level(skill){return skillLevel(this.xp[skill])}
  get characterLevel(){
@@ -394,6 +407,7 @@ class Duel {
   return Math.round(skills.reduce((sum,s)=>sum+this.level(s),0)/skills.length)
  }
  get weaponSpec(){return catalog[this.fitted[this.weapon]]}
+ get launching(){return this.weaponSpec?.type==='rocket'}
  get twoHands(){return this.weapon==='Bow'||!!this.weaponSpec?.two}
  get armorReduction(){
   return Object.entries(this.fitted).reduce((sum,[slot,n])=>sum+((slot==='Shield'?this.shield:this.armor[slot])?catalog[n].rank:0),0)
@@ -410,6 +424,7 @@ class Duel {
   this.notify(name+' equipped. '+catalog[name].detail)
  }
  unfit(slot){
+  if(this.opener===slot)this.opener=null
   if(this.weapon===slot){
    this.weapon=null
    if(this.action)this.action=this.mode
@@ -455,11 +470,17 @@ class Duel {
    if(slot==='Cloak')stat('Bow max hit',active?1:0,1)
    if(slot==='Shield'){
     stat('Barrier HP',current?shieldPower(old):0,shieldPower(next))
-    note='Toggle on · 5s barrier · 15s cooldown'+(this.twoHands?' · Puts away your two-handed weapon':'')
+    note='Click · 5s barrier · 15s cooldown'+(this.twoHands?' · Puts away your two-handed weapon':'')
    }
   }
   const up=rows.some(r=>r.score>0),down=rows.some(r=>r.score<0)
-  const verdict=current===name&&active?'Equipped':up&&down?'Trade-off':up?'Upgrade':down?'Downgrade':'Same stats'
+  // Starter weapons progress through base, Fine, Royal and Dragon.
+  const skill={'Steel sword':'Attack',Bow:'Ranged',Staff:'Magic'}[slot]
+  const rank=item=>catalog[item]?.rank??(skill&&item===slot?[0,3,5,7][this.tier(skill)]:0)
+  const change=rank(name)-rank(current)
+  const verdict=current===name&&active?'Equipped':
+   change>0?'Upgrade':change<0?'Downgrade':
+   up&&down?'Trade-off':up?'Upgrade':down?'Downgrade':'Same stats'
   return {name:name===slot&&!this.fitted[slot]?this.gearName(slot):name,baseline:current?this.gearName(current):'Empty slot',rows,note,verdict}
  }
  get saleLoot(){
@@ -500,6 +521,11 @@ class Duel {
   const offset=Math.max(0,this.characterLevel-10)
   const rank=dragon?Math.min(7,6+Math.floor(this.random()*2+offset/10)):
    Math.min(6,1+Math.floor(danger(enemy.spawn||enemy)/2+offset/5+this.random()*2))
+  // Reserve one in four dragon drops for swords, keeping the regular pool intact.
+  if(dragon&&this.random()<.25){
+   const swords=['shortsword','longsword','scimitar','two-handed sword']
+   return metals[rank-1]+' '+swords[Math.floor(this.random()*swords.length)]
+  }
   const armor=this.random()<.6
   const pool=Object.values(catalog).filter(s=>s.rank===rank&&(s.category==='Armor')===armor)
   return pool[Math.floor(this.random()*pool.length)].name
@@ -699,10 +725,66 @@ class Duel {
   this.ground.delete(id)
   return true
  }
+ activateSlot(slot,occupied=new Set()){
+  if(!weapons.includes(slot)||!this.count(slot))return false
+  this.equip(slot)
+  this.opener=null
+  if(!this.locked&&!this.action){
+   if(this.clock>=this.abilityReady[slot])this.opener=slot
+   return false
+  }
+  const p=this.player,b=this.rival
+  if(!p.pk||!b.hp||this.respawn||safe(b))return false
+  const charge=slot==='Steel sword'
+  const remaining=this.abilityReady[slot]-this.clock
+  if(remaining>0){
+   if(charge)this.notify('Charge ready in '+Math.ceil(remaining/5)+'s.')
+   return false
+  }
+  if(!charge&&!this.eligible())return false
+  if(this.mode==='Melee'){
+   if(charge){
+    if(rangeDistance(p,b)>chargeRange){
+     this.notify('Charge out of range · '+chargeRange+' tiles maximum.')
+     return false
+    }
+    // Use the normal chase route, including bridges and valid exits from town.
+    const steps=this.locked?[]:this.approach(occupied)
+    const end=steps.at(-1)||p
+    if(!canFight({...p,...end},b)){
+     this.notify('No clear route to charge.')
+     return false
+    }
+    const duration=Math.round(280+85*Math.sqrt(steps.length))
+    this.onCharge?.(steps,duration,b)
+    Object.assign(p,end)
+    // Keep the next regular swing from replacing the charge animation.
+    this.delay=Math.max(this.delay,this.clock+Math.ceil(duration/200)+1)
+   }
+   if(!canFight(p,b))return false
+   const power=this.maxHit,bonus=Math.ceil(power/2)
+   this.alert=true
+   this.strike(p,'Melee',bonus+1+Math.floor(this.random()*power),power+bonus,abilities[slot])
+  }else{
+   if(rangeDistance(p,b)>this.reach)return false
+   if(this.mode==='Bow'){
+    if(!this.launching&&this.stock.Arrows<2){
+     this.notify('Double Tap needs two arrows.')
+     return false
+    }
+    this.rangedTurn(true)
+   }else{
+    if(!this.spell||!this.cast(this.spell,true))return false
+   }
+  }
+  this.abilityReady[slot]=this.clock+75
+  return true
+ }
  equip(item){
   if(catalog[item])return this.fit(item)
   if(!this.owned.has(item)&&!this.fitted[item])return
   const old=this.weapon
+  if(weapons.includes(item)||item==='Shield'&&this.twoHands)this.opener=null
   if(Object.hasOwn(this.armor,item)){
    this.armor[item]=!this.armor[item]
    return this.notify(item+(this.armor[item]?' equipped.':' removed.'))
@@ -712,14 +794,16 @@ class Duel {
     this.weapon=null
     if(this.action)this.action=this.mode
    }
-   this.shield=!this.shield
-   if(this.shield){
-    if(this.clock<this.shieldReady)return this.notify('Shield equipped · Barrier ready in '+Math.ceil((this.shieldReady-this.clock)/5)+'s.')
-    this.barrier=shieldPower(catalog[this.fitted.Shield])
-    this.barrierUntil=this.clock+25
-    this.shieldReady=this.clock+75
-    return this.notify('Shield raised · Barrier active for 5s.')
+   const alreadyEquipped=this.shield
+   this.shield=true
+   if(this.clock<this.shieldReady){
+    if(!alreadyEquipped)this.notify('Shield equipped · Barrier ready in '+Math.ceil((this.shieldReady-this.clock)/5)+'s.')
+    return
    }
+   this.barrier=shieldPower(catalog[this.fitted.Shield])
+   this.barrierUntil=this.clock+25
+   this.shieldReady=this.clock+75
+   return this.notify('Shield raised · Barrier active for 5s.')
   }else if(weapons.includes(item)){
    if(this.weapon===item)return
    this.weapon=item
@@ -732,7 +816,7 @@ class Duel {
   // Locked exchanges read the equipped weapon on each turn. Keep pursuit in sync too.
   if(old!==this.weapon&&this.action)this.action=this.mode
   if(this.weapon==='Staff'&&!this.spell)return this.notify('Staff equipped. Gather runes or choose staff melee.')
-  this.notify(this.weapon==='Bow'?'Bow equipped. Arrows load automatically.':
+  this.notify(this.launching?this.weaponSpec.name+' equipped · Unlimited rockets':this.weapon==='Bow'?'Bow equipped. Arrows load automatically.':
    (this.weapon||'Unarmed')+(this.shield?' + Shield':''))
  }
  selectSpell(name){
@@ -781,7 +865,7 @@ class Duel {
   if(this.respawn)return 'Wait for '+this.name+' to return.'
   if(this.locked)return 'Already fighting '+this.name+'.'
   if(this.mode==='Magic'&&!this.spell)return 'Choose a spell in the Spells tab first.'
-  if(this.mode==='Bow'&&!this.stock.Arrows)return 'Out of arrows.'
+  if(this.mode==='Bow'&&!this.launching&&!this.stock.Arrows)return 'Out of arrows.'
   if(this.mode==='Magic'&&this.cost(this.spell).some(([n,q])=>this.stock[n]<q))return 'Not enough runes.'
   return ''
  }
@@ -790,41 +874,53 @@ class Duel {
   const gear=this.mode==='Magic'?this.spell:this.gearName(this.weapon)||'Unarmed'
   return 'Attack '+this.name+' · '+gear
  }
- attack(){
+ attack(occupied){
   if(this.attackBlock)return this.notify(this.attackBlock)
-  if(!this.locked)this.action=this.mode
+  this.action=this.mode
+  this.tryOpener(occupied)
   return true
  }
- rangedTurn(){
+ tryOpener(occupied){
+  if(!this.opener||!this.action||this.locked)return
+  if(this.opener!==this.weapon){this.opener=null;return}
+  // The first attack may need to walk into range before it can fire.
+  const charge=this.weapon==='Steel sword'
+  if(rangeDistance(this.player,this.rival)>(charge?chargeRange:this.reach))return
+  if(!charge&&!this.eligible())return
+  this.activateSlot(this.opener,occupied??new Set(this.enemies.filter(e=>e.hp).map(e=>key(e.x,e.z))))
+ }
+ rangedTurn(double=false){
   if(this.mode==='Magic'){
    if(this.spell&&this.clock>=this.cooldown)this.cast(this.spell)
    return
   }
-  if(this.clock<this.nextShot)return
-  if(!this.stock.Arrows){
+  if(!double&&this.clock<this.nextShot)return
+  if(!this.launching&&!this.stock.Arrows){
    this.action=null
    return this.notify('Out of arrows.')
   }
-  this.stock.Arrows--
   this.alert=true
   const mode=bowModes[this.bowMode]
   this.nextShot=this.clock+mode.ticks-(this.weaponSpec?.speed||0)
-  const hit=mode.accuracy===1||this.random()<mode.accuracy+.01*(this.level('Ranged')-1)
   const maximum=this.maxHit
-  this.strike(this.player,'Bow',hit?1+Math.floor(this.random()*maximum):0,maximum)
+  for(let shot=0;shot<(double?2:1)&&this.rival.hp;shot++){
+   if(!this.launching)this.stock.Arrows--
+   const hit=mode.accuracy===1||this.random()<mode.accuracy+.01*(this.level('Ranged')-1)
+   this.strike(this.player,'Bow',hit?1+Math.floor(this.random()*maximum):0,maximum,shot?'Double Tap':'')
+  }
  }
  cost(kind){
   return Object.entries(recipes[kind]).filter(([name])=>name!=='Air'||this.weapon!=='Staff')
  }
  reset(){
-  Object.assign(this,{locked:false,rounds:0,action:null,alert:false,root:0,weak:0,
+  Object.assign(this,{opener:null,locked:false,rounds:0,action:null,alert:false,root:0,weak:0,
    nextShot:0,cooldown:0,delay:0,escape:0,stun:0,fled:false,respawn:0})
  }
  leave(){
   if(!this.locked)return true
   if(this.rounds<3){
    const left=3-this.rounds
-   this.notify('Cannot retreat yet · '+left+' melee round'+(left===1?'':'s')+' remaining.')
+   this.notify('You can’t run away yet · '+left+' melee round'+(left===1?'':'s')+' remaining.','warning')
    return false
   }
   this.locked=false
@@ -861,26 +957,29 @@ class Duel {
  eligible(){
   return this.player.pk&&this.canTargetFrom(this.player)&&this.rival.hp>0&&!this.respawn
  }
- cast(kind){
+ cast(kind,empowered=false){
   if(!this.eligible()||!sharedFrontier(this.player,this.rival)||rangeDistance(this.player,this.rival)>this.spellReach)return this.notify('Enable PvP and approach your opponent within '+this.spellReach+' tiles.')
-  if(this.clock<this.cooldown)return this.notify('Spell recovering.')
+  if(!empowered&&this.clock<this.cooldown)return this.notify('Spell recovering.')
   const cost=this.cost(kind)
   if(cost.some(([name,n])=>this.stock[name]<n)){
-   this.action=null
-   return this.notify('Not enough runes for '+kind+'.')
+   if(!empowered)this.action=null
+   this.notify('Not enough runes for '+kind+'.')
+   return false
   }
   for(const [name,n] of cost)this.stock[name]-=n
   this.cooldown=this.clock+8-(catalog[this.fitted.Staff]?.speed||0)
   this.alert=true
-  if(kind==='Root')this.root=this.clock+11
-  if(kind==='Weaken')this.weak=this.clock+31
-  if(kind==='Frost')this.root=this.clock+6
+  if(kind==='Root')this.root=this.clock+(empowered?21:11)
+  if(kind==='Weaken')this.weak=this.clock+(empowered?61:31)
+  if(kind==='Frost')this.root=this.clock+(empowered?11:6)
   const [minimum,maximum]=this.spellRange(kind)
   const damage=minimum===maximum?minimum:minimum+Math.floor(this.random()*(maximum-minimum+1))
-  if(kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(2,this.rival.hp))
-  this.strike(this.player,kind,damage,maximum>minimum?maximum:0)
+  if(kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(empowered?4:2,this.rival.hp))
+  const boost=n=>empowered&&maximum>minimum?Math.ceil(n*1.5):n
+  this.strike(this.player,kind,boost(damage),maximum>minimum?boost(maximum):0,empowered?'Empower':'')
+  return true
  }
- strike(from,kind,damage,maximum=0){
+ strike(from,kind,damage,maximum=0,special=''){
   let absorbed=0
   if(from!==this.player){
    const type=kind==='Melee'?'Melee':kind==='Bow'?'Range':'Magic'
@@ -892,11 +991,14 @@ class Duel {
   }
   const to=from===this.player?this.rival:this.player
   if(from===this.player)this.train(kind,Math.min(to.hp,damage))
-  this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed)
+  this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed,special)
   to.hp=Math.max(0,to.hp-damage)
   const bonusText=damage?' · '+damage+' magic damage':''
   if(absorbed)this.notify('Barrier absorbed '+absorbed+' · '+damage+' damage taken.')
-  else this.notify(kind==='Root'?this.name+' rooted for 2 seconds'+bonusText:kind==='Weaken'&&from===this.player?this.name+' weakened for 6 seconds'+bonusText:
+  else if(kind==='Root'||kind==='Weaken'&&from===this.player){
+   const duration=kind==='Root'?2:6
+   this.notify(this.name+(kind==='Root'?' rooted':' weakened')+' for '+duration*(special?2:1)+' seconds'+bonusText)
+  }else this.notify((special?special+' · ':'')+
    (from===this.player?'You hit for ':this.name+' hits for ')+damage+'.')
   if(to.hp)return
   this.reset()
@@ -927,7 +1029,8 @@ class Duel {
    [this.style==='Defensive'?.45:.8,this.weak>this.clock?2:this.rival.role==='dragon'?12:this.rival.role==='chicken'?1:(this.rival.role==='hog'?3:5)+(this.rival.spawn?danger(this.rival.spawn):0)]
   const accuracy=playerTurn?chance+.015*(this.level('Attack')-1):chance-Math.min(.2,.012*(this.level('Defence')-1))-(this.shield?.12:0)-(this.armor.Helm?.06:0)-(this.armor.Mail?.05:0)-(this.armor.Greaves?.03:0)-(this.armor.Boots?.02:0)
   const power=playerTurn?this.maxHit:max+(this.rival.bonus||0)
-  this.strike(playerTurn?this.player:this.rival,'Melee',this.random()<accuracy?1+Math.floor(this.random()*power):0,power)
+  const damage=this.random()<accuracy?1+Math.floor(this.random()*power):0
+  this.strike(playerTurn?this.player:this.rival,'Melee',damage,power)
  }
  tick(){
   const p=this.player,b=this.rival,t=++this.clock
@@ -940,6 +1043,7 @@ class Duel {
    enemy.returns=0
    if(enemy===b)this.respawn=0
   }
+  this.tryOpener()
   if(!this.eligible()){this.alert=false;return}
   if(this.locked){
    if((!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
@@ -990,10 +1094,10 @@ class Duel {
 }
 
 function orbit(view,keys,dt){
- const right=keys.has('ArrowRight')||keys.has('KeyE')
- const left=keys.has('ArrowLeft')||keys.has('KeyQ')
+ const right=keys.has('ArrowRight')||keys.has('KeyD')
+ const left=keys.has('ArrowLeft')||keys.has('KeyA')
  view.yaw+=(Number(right)-Number(left))*dt*.0018
- const tilt=Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'))
+ const tilt=Number(keys.has('ArrowUp')||keys.has('KeyW'))-Number(keys.has('ArrowDown')||keys.has('KeyS'))
  view.pitch=Math.max(.45,Math.min(1.38,view.pitch+tilt*dt*.0012))
 }
 
@@ -1009,6 +1113,32 @@ const clips={
  'Melee:Accurate':[440,185],'Melee:Defensive':[555,290],
  'Bow:Accurate':[590,340],'Bow:Rapid fire':[395,155],'Bow:Long range':[760,475],
  Bolt:[480,190],Root:[580,315],Weaken:[620,290],Frost:[540,245],Ember:[650,360],Drain:[630,265]
+}
+// Pitch, sideways angle, grip height and forward reach in torso space.
+// Each track passes through wind-up, contact and follow-through.
+const readyGrip=[.46,.53,1.158,.354]
+const swordTracks={
+ 'Melee:Aggressive':[[-.12,.15,1.54,.35],[1.32,.02,1.25,.38],[1.99,-.22,1.09,.34]],
+ 'Melee:Controlled':[[1.29,1.12,1.24,.32],[1.48,0,1.23,.37],[1.55,-1.07,1.21,.32]],
+ 'Melee:Accurate':[[1.51,-.34,1.3,.26],[1.55,-.03,1.28,.41],[1.5,-.02,1.27,.395]],
+ 'Melee:Defensive':[[.26,-1.01,1.33,.31],[.96,-.38,1.29,.35],[.35,.47,1.39,.32]]
+}
+function swordGrip(clip,elapsed){
+ const track=swordTracks[clip]
+ if(!track||elapsed<=0||elapsed>=clips[clip][0])return readyGrip
+ const [length,release]=clips[clip]
+ // Keep the blade moving through contact, timed to the existing damage frame.
+ const wind=release*.55,end=release+(length-release)*.34
+ const ease=t=>t*t*(3-2*t)
+ if(elapsed<wind)return readyGrip.map((v,i)=>v+(track[0][i]-v)*ease(elapsed/wind))
+ if(elapsed>end)return track[2].map((v,i)=>v+(readyGrip[i]-v)*ease((elapsed-end)/(length-end)))
+ const before=elapsed<release
+ const t=before?(elapsed-wind)/(release-wind):(elapsed-release)/(end-release)
+ return track[1].map((v,i)=>{
+  const velocity=(track[2][i]-track[0][i])/(end-wind)
+  return before?track[0][i]+(v-track[0][i])*ease(t)+velocity*(release-wind)*t*t*(t-1)
+   :v+(track[2][i]-v)*ease(t)+velocity*(end-release)*t*(1-t)**2
+ })
 }
 function motion(clip,elapsed){
  const [length,release]=clips[clip]
@@ -1064,13 +1194,29 @@ function collapse(elapsed,role){
  const impact=Math.sin(Math.PI*ease(.8,1))
  return {fall,buckle,impact,fold:ease(0,.65),settle:ease(.48,1)}
 }
+
+// Ease into and out of a charge, rounding tile corners without skipping the route.
+function dashPoint(points,progress){
+ const t=Math.max(0,Math.min(1,progress))
+ const last=points.length-1
+ const u=t*t*(3-2*t)*last
+ const i=Math.floor(u+.5),f=u-i+.5
+ const a=points[Math.max(0,i-1)],b=points[i],c=points[Math.min(last,i+1)]
+ const w1=(1-f)**2/2,w2=f*f/2
+ const axis=k=>b[k]+(a[k]-b[k])*w1+(c[k]-b[k])*w2
+ if(i===0||i===last){
+  const p=points[Math.floor(u)],q=points[Math.min(last,Math.floor(u)+1)]
+  return {x:p.x+(q.x-p.x)*(u%1),z:p.z+(q.z-p.z)*(u%1)}
+ }
+ return {x:axis('x'),z:axis('z')}
+}
 const ui=id=>document.getElementById(id)
 function say(message,tone){
  const log=ui('log')
  const line=document.createElement('div')
  line.textContent=message
  if(tone==='upgrade')line.className='upgrade'
- else if(message.startsWith('Cannot retreat'))line.className='warning'
+ else if(tone==='warning')line.className='warning'
  else if(message.startsWith('You · '))line.className='speech'
  if(!log.children.length)log.textContent=''
  log.append(line)
@@ -1110,12 +1256,25 @@ onkeydown=e=>{
  if(e.key==='Enter'&&!e.repeat){
   e.preventDefault();keys.clear();chatLine.hidden=false;chatLine.focus();return
  }
- if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE'].includes(e.code))return
+ const slot=pinned[['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code)]
+ const direct={KeyQ:0,KeyE:1,KeyR:2,F1:0,F2:1,F3:2}[e.code]
+ if(e.code==='Digit5'){
+  e.preventDefault()
+  if(!e.repeat)useAction(duel.backpackSlots()[4])
+  return
+ }
+ if(slot||direct!==undefined){
+  e.preventDefault()
+  if(e.repeat)return
+  if(slot)return usePinned(slot)
+  return selectTab(tabs[direct].textContent)
+ }
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD'].includes(e.code))return
  e.preventDefault()
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();pointer=null}
+onblur=()=>{keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -1671,10 +1830,63 @@ const worn={
 }
 // Isolate fitted metal colors from shared terrain and NPC materials.
 const blade=gear['Steel sword'].children[0]
+// A flared, swept blade with a bright cutting edge on both faces.
+const scimitar=new T.Group()
+gear['Steel sword'].add(scimitar)
+function sweptBlade(points,depth,color){
+ const contour=new T.Shape(points.map(([x,z])=>new T.Vector2(x,z)))
+ const geometry=new T.ExtrudeGeometry(contour,{depth,bevelEnabled:false})
+ const mesh=shape(0,depth/2,0,1,1,1,color,scimitar,geometry)
+ mesh.rotation.x=Math.PI/2
+ return mesh
+}
+const spine=[[-.055,.14],[-.052,.38],[-.025,.58],[.03,.77],[.125,.93],[.26,1.06],[.41,1.14]]
+const scimitarMetal=sweptBlade([...spine,[.29,.95],[.248,.8],[.235,.68],[.153,.53],[.085,.34],[.055,.14]],.064,0xe4faff)
+sweptBlade([...spine,[.136,.897],[.064,.75],[.008,.568],[-.026,.37],[-.04,.14]],.069,0xffefd3)
+shape(0,0,-.035,.074,.072,.29,0x532c24,scimitar)
+shape(0,0,-.185,.12,.112,.112,0xe9ad43,scimitar,stone)
+shape(0,0,.127,.16,.125,.15,0xe9ad43,scimitar,stone)
 const axeHead=shape(0,0,.84,.56,.14,.44,0xcedae5,gear['Steel sword'],stone)
+// Both hands follow a common grip in torso space.
+const twoHander=new T.Group()
+hero.body.add(twoHander)
+twoHander.visible=false
+const swordSteel=[
+ shape(0,.665,0,.272,.86,.106,0xe4faff,twoHander,new T.CylinderGeometry(.32,.5,1,4)),
+ shape(0,1.195,0,.174,.20,.068,0xe4faff,twoHander,new T.ConeGeometry(.5,1,4))
+]
+shape(0,0,0,.072,.44,.072,0x492a24,twoHander,band)
+for(let i=-3;i<=3;i++)shape(0,i*.056,0,.078,.012,.078,0x975739,twoHander,band)
+shape(0,-.235,0,.125,.15,.125,0xe9ad43,twoHander,stone)
+shape(0,.222,0,.29,.085,.095,0xe9ad43,twoHander)
+for(const side of [-1,1]){
+ shape(side*.214,.19,0,.19,.057,.074,0xdca652,twoHander).rotation.z=-side*.34
+ shape(side*.302,.159,0,.077,.086,.084,0xe9ad43,twoHander,stone)
+ shape(0,.602,side*.045,.026,.68,.012,0x587796,twoHander)
+}
+shape(0,.24,0,.14,.17,.134,0x587796,twoHander,stone)
+function poseTwoHander(clip,elapsed,walk){
+ const [pitch,angle,height,z]=swordGrip(clip,elapsed)
+ const lean=angle+.045*walk
+ const y=height+.016*Math.abs(walk)
+ twoHander.rotation.set(pitch,0,lean)
+ twoHander.position.set(0,y,z)
+ // Solve each arm from the shoulder to its own point on the handle.
+ for(let i=0;i<2;i++){
+  const arm=hero.arms[i],offset=i?-.09:.09
+  const dx=-offset*Math.sin(lean)-arm.position.x
+  const dy=y+offset*Math.cos(lean)*Math.cos(pitch)-arm.position.y
+  const dz=z+offset*Math.cos(lean)*Math.sin(pitch)
+  const reach=Math.min(.592,Math.hypot(dx,dy,dz))
+  const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
+  const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
+  arm.rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
+  hero.elbows[i].rotation.x=-bend
+ }
+}
 const tinted={
  ...worn,Helm:[helm.children[0]],Shield:[gear.Shield.children[1]],
- 'Steel sword':[blade,axeHead],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
+ 'Steel sword':[blade,axeHead,scimitarMetal,...swordSteel],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
 }
 for(const meshes of Object.values(tinted))for(const mesh of meshes){
  mesh.material=mesh.material.clone()
@@ -1686,19 +1898,41 @@ function updateKit(){
   for(const mesh of meshes)mesh.material.color.set(spec?.color??mesh.baseTint)
  }
  const type=catalog[duel.fitted['Steel sword']]?.type
+ scimitar.visible=type==='scimitar'
+ blade.visible=!scimitar.visible
  axeHead.visible=type==='axe'
- blade.scale.x=axeHead.visible?.07:type==='greatsword'?.18:.12
- blade.scale.z=({shortsword:.67,longsword:1.12,greatsword:1.42})[type]||.91
+ blade.scale.x=axeHead.visible?.07:.12
+ blade.scale.z=({shortsword:.67,longsword:1.12})[type]||.91
  blade.position.z=.09+blade.scale.z/2
  gear.Bow.scale.y=({shortbow:.8,longbow:1.32})[catalog[duel.fitted.Bow]?.type]||1
 }
+// Starfire is a magical ranged item with a separate shoulder pose.
+const launcher=new T.Group()
+hero.body.add(launcher)
+for(const [z,width,length,color] of [[0,.49,1.56,0x304154],[-.71,.59,.24,0x85472e],[.72,.63,.32,0xd28a35],[.9,.51,.08,0x1e2330],[.95,.33,.05,0xffbe43]]){
+ shape(0,0,z,width,length,width,color,launcher,band).rotation.x=Math.PI/2
+}
+for(const z of [-.48,.27,.53])shape(0,0,z,.54,.085,.54,0x5eeaff,launcher,band).rotation.x=Math.PI/2
+shape(-.24,0,.02,.14,.26,.28,0xff9a28,launcher,stone)
+const bursts=[]
+function starBurst(at,now){
+ const burst=new T.Group()
+ burst.position.copy(at)
+ for(let i=0;i<14;i++){
+  const a=i*2.4,y=(i-6.5)/7,r=Math.sqrt(1-y*y)
+  shape(Math.cos(a)*r,y,Math.sin(a)*r,.4,.4,.4,i%2?0xff7927:0xffea75,burst,stone)
+ }
+ scene.add(burst)
+ bursts.push({burst,now})
+}
 const effects=[],v=new T.Vector3()
 function face(a,b){a.heading=Math.atan2(b.x-a.x,b.z-a.z)}
-function animate(a,b,kind,damage,maximum,absorbed){
+function animate(a,b,kind,damage,maximum,absorbed,special){
  const now=performance.now()
  face(a,b);a.start=now;a.kind=kind
  const melee=kind==='Melee'
  const bow=kind==='Bow'
+ const rocket=bow&&a===hero&&duel.launching
  const style=a!==hero?(bow?'Accurate':'Controlled'):bow?duel.bowMode:duel.style
  a.clip=melee||bow?kind+':'+style:kind
  if(a===hero&&melee&&!duel.weapon){
@@ -1706,10 +1940,16 @@ function animate(a,b,kind,damage,maximum,absorbed){
   a.punchIndex=((a.punchIndex||0)+1)%3
  }
  const release=clips[a.clip][1]
+ const charging=special==='Charge'&&a.dash
+ if(charging)a.start=a.dash.start+a.dash.duration-release
  const obj=melee?null:new T.Group()
  if(obj){
   scene.add(obj);obj.visible=false
-  if(bow){
+  if(rocket){
+   shape(0,0,0,.39,.39,.83,0xff632d,obj,oval)
+   shape(0,0,.4,.34,.46,.34,0xffdf68,obj,cone).rotation.x=Math.PI/2
+   shape(0,0,-.61,.29,.89,.29,0x62edff,obj,cone).rotation.x=-Math.PI/2
+  }else if(bow){
    for(const angle of [0,Math.PI/2]){
     const spark=shape(0,0,0,.17,.59,.17,0x5aff66,obj,stone)
     spark.rotation.z=angle
@@ -1729,12 +1969,14 @@ function animate(a,b,kind,damage,maximum,absorbed){
  }
  const origin=a.model.position.clone()
  const end=b.model.position.clone()
- origin.y+=a.role==='dragon'?2.25:1.1;end.y+=1
- const height=bow?({'Rapid fire':.1,Accurate:.22,'Long range':1.85})[style]:({Root:-.78,Ember:1.15,Drain:.62,Bolt:.1})[kind]??.45
- const start=now+(melee?0:release)
- const duration=melee?release:bow?(style==='Long range'?510:280):420
+ origin.y+=rocket?1.52:a.role==='dragon'?2.25:1.1;end.y+=1
+ const height=rocket?.33:bow?({'Rapid fire':.1,Accurate:.22,'Long range':1.85})[style]:({Root:-.78,Ember:1.15,Drain:.62,Bolt:.1})[kind]??.45
+ const empowered=special==='Empower'
+ if(empowered&&obj)obj.scale.setScalar(1.8)
+ const start=now+(melee?0:release)+(special==='Double Tap'?190:0)
+ const duration=charging?a.dash.duration:melee?release:rocket?560:bow?(style==='Long range'?510:280):420
  if(b!==hero&&damage>=b.hp)b.fallAt=start+duration
- effects.push({obj,start,origin,end,b,damage,maximum,absorbed,kind,height,duration})
+ effects.push({obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
 
 }
 const duel=new Duel(hero,bot,say,animate)
@@ -1757,7 +1999,7 @@ duel.onXP=(skills,amount,levels)=>{
  xpTimer=setTimeout(()=>toast.hidden=true,levels.length?2400:1100)
 }
 let path=[],interactionTarget=null,afterDoor=null
-function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null}
+function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null;duel.opener=null}
 hero.pk=true
 ui('pk').onclick=()=>{
  if(!safe(hero))return say('Return to a sanctuary to change PvP status.')
@@ -1787,8 +2029,11 @@ function icon(name){
  return '<svg aria-hidden="true" viewBox="0 0 40 40">'+iconArt(name)+'</svg>'
 }
 function iconArt(name){
+ if(catalog[name]?.type==='rocket')return '<g transform="rotate(40 20 20)"><rect x="13" y="6" width="14" height="29" rx="3" fill="#53667d"/><path fill="'+catalog[name].color+'" d="M9 3H31V12H9ZM10 30H30V37H10Z"/><path stroke="#64f5ff" stroke-width="3" d="M12 16H28M12 23H28"/></g>'
  const spec=catalog[name]
  if(spec){
+  if(spec.type==='two-handed sword')return '<g transform="rotate(39 20 20)"><path fill="'+spec.color+'" stroke="#eceff2" d="M20 0L23 6V27H17V6Z"/><path stroke="#465366" d="M20 6V26"/><path stroke="#a26440" stroke-width="3" d="M20 27V38"/><path stroke="#ffcc62" stroke-width="3" fill="none" d="M11 29L16 26H24L29 29M17 38H23"/></g>'
+  if(spec.type==='scimitar')return '<g transform="rotate(30 20 20)"><path fill="'+spec.color+'" stroke="#fff3d8" stroke-width="1.3" d="M15 28Q9 10 29 1Q22 8 24 16L19 28Z"/><path stroke="#fff3d8" fill="none" d="M16 25Q13 12 25 5"/><path stroke="#864627" stroke-width="4" d="M17 28V37"/><path stroke="#ffcf65" stroke-width="3" d="M10 26L24 28M14 37H20"/></g>'
   const art=spec.type==='axe'?'<path stroke="#a16739" stroke-width="5" d="M7 37L28 5"/><path fill="#effbff" d="M8 3L32 12L28 26Q9 22 8 3Z"/>':iconArt(spec.slot)
   return '<circle cx="20" cy="20" r="18" fill="'+spec.color+'" opacity=".21"/>'+art+'<rect x="6" y="36" width="28" height="3" fill="'+spec.color+'"/>'
  }
@@ -1851,15 +2096,38 @@ for(const id of Object.keys(pockets))ui(id).onclick=()=>{
  ui('panel').scrollTop=0
 }
 const tabs=[...document.querySelectorAll('nav button')]
-for(const btn of tabs)btn.onclick=()=>{viewItem='';tab=tab===btn.textContent?'':btn.textContent;refresh();ui('panel').scrollTop=0}
+function selectTab(name){
+ if(tab===name&&!viewItem)return
+ viewItem=''
+ tab=name
+ refresh()
+ ui('panel').scrollTop=0
+}
+for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
 function combatHeading(d){
  const fixed=d.mode==='Magic'&&d.spellRange(d.spell)[0]===d.maxHit
- const hit=d.maxHit?(fixed?'On-hit ':'Max hit ')+d.maxHit:'No damage'
+ const maximum=d.maxHit
+ const hit=maximum?(fixed?'On-hit ':'Max hit ')+maximum:'No damage'
  return '<h3 class="combatHeading"><span>'+(d.gearName(d.weapon)||'Unarmed')+'</span><strong>'+hit+'</strong></h3>'
 }
-let quickState=''
+// Replacing a pressed button before pointerup can cancel the browser's click.
+let pressedControl=null
+document.addEventListener('pointerdown',e=>{
+ if(e.button!==0)return
+ const panel=e.target.closest('#panel,#quickCombat')
+ if(panel&&e.target.closest('button[data-action]')){
+  pressedControl={panel,id:e.pointerId}
+ }
+},true)
+function releaseControl(e){
+ if(pressedControl?.id===e.pointerId)pressedControl=null
+}
+document.addEventListener('pointerup',releaseControl,true)
+document.addEventListener('pointercancel',releaseControl,true)
+let quickState='',panelMarkup=''
 function refreshCombat(){
  const d=duel,box=ui('quickCombat')
+ if(pressedControl?.panel===box)return
  box.hidden=!(d.locked||d.action||d.alert)
  if(box.hidden)return
  const state=JSON.stringify([d.gearName(d.weapon),d.maxHit,d.style,d.bowMode,d.staffMelee,d.spell])
@@ -1899,6 +2167,7 @@ function endDrag(){
 bagPanel.ondragstart=e=>{
  const source=e.target.closest('[draggable="true"][data-slot]')
  if(!source)return
+ pressedControl=null
  dragging=source
  ui('bagTip').hidden=true
  e.dataTransfer.effectAllowed='move'
@@ -1927,9 +2196,13 @@ bagPanel.ondrop=e=>{
 }
 bagPanel.ondragend=endDrag
 function showBarrier(){
- const timer=ui('shieldClock')
- const remaining=duel.shieldReady-duel.clock
- if(timer)timer.textContent=remaining>0?Math.ceil(remaining/5)+'s':''
+ for(const [i,slot] of pinned.entries()){
+  const badge=ui('ability'+i)
+  if(!badge)continue
+  const left=(slot==='Shield'?duel.shieldReady:duel.abilityReady[slot])-duel.clock
+  const text=left>0?Math.ceil(left/5)+'s':''
+  if(badge.textContent!==text)badge.textContent=text
+ }
  const life=ui('life')
  const unit=94/duel.maxHP
  life.style.setProperty('--hp',hero.hp*unit+'px')
@@ -1939,7 +2212,7 @@ function refresh(){
  showBarrier()
  refreshCombat()
  const d=duel,w=d.weapon,off=d.shield?'Shield':null,panel=ui('panel')
- if(dragging)return
+ if(dragging||pressedControl?.panel===panel)return
  const backpack=tab==='Items'&&!viewItem?d.backpackSlots():null
  const state=JSON.stringify([tab,viewItem,d.bagOrder,d.locations,d.xp,d.fitted,d.prayer,[...d.owned],w,off,d.armor,d.goods,d.food,d.stock,d.style,d.locked,d.spell,d.bowMode,d.staffMelee])
  if(state===previous)return
@@ -1989,7 +2262,7 @@ function refresh(){
    const drag=!viewItem&&i>=pinned.length?'draggable="true" data-slot="'+i+'" ':''
    const active=n===w||n===off
    const toggle=pinned.includes(n)?' aria-pressed="'+active+'"':''
-   const label=itemName(n)+(n==='Shield'?'<span id="shieldClock"></span>':'')
+   const label=itemName(n)+(pinned.includes(n)?'<small class="ability" id="ability'+i+'"></small>':'')
    if(!d.count(n))return '<button class="slot reserved" disabled>'+icon(n)+label+'</button>'
    const info=catalog[duel.fitted[n]||n]?.detail||descriptions[n]||'Used in the Spells tab.'
    return '<button class="slot" '+drag+(catalog[n]||pinned.includes(n)||n in d.armor?'':'title="'+info+'"')+' data-action="'+n+'"'+toggle+'>'+icon(d.fitted[n]||n)+(n in pocketFor||n in d.goods?'<strong>'+d.count(n)+'</strong>':'')+label+'</button>'
@@ -2013,7 +2286,7 @@ function refresh(){
     body+=w==='Staff'?'<div class="staffStyles">'+options+'</div>':options
    }
   }
-  hint=w==='Bow'?d.stock.Arrows+' arrows · Long range fires across the river, even from Alderford’s bank. Scroll out to see farther.':'Switch weapons, spells or styles without losing your target.'
+  hint=d.launching?'Unlimited rockets · Single target · Trains Ranged':w==='Bow'?d.stock.Arrows+' arrows · Long range fires across the river, even from Alderford’s bank. Scroll out to see farther.':'Switch weapons, spells or styles without losing your target.'
  }else{
   body='<h3>Spellbook · '+d.spellReach+' tile range</h3>'
   for(const name of Object.keys(recipes)){
@@ -2026,9 +2299,24 @@ function refresh(){
   }
   hint='Select a spell, equip a staff and click an opponent. Autocasts every '+(8-(catalog[d.fitted.Staff]?.speed||0))/5+'s when in range. '+(w==='Staff'?'Staff supplies Air.':'Equip Staff for free Air.')
  }
+ const markup=body+(hint?'<small id="hint">'+hint+'</small>':'')
+ // XP, ammo and cooldowns often change without changing this view.
+ if(markup===panelMarkup)return
+ panelMarkup=markup
  ui('bagTip').hidden=true
- panel.innerHTML=body+(hint?'<small id="hint">'+hint+'</small>':'')
+ panel.innerHTML=markup
  showBarrier()
+}
+function usePinned(action){
+ if(action==='Shield')duel.equip(action)
+ else{
+  const alive=bot.hp
+  if(duel.activateSlot(action,occupiedTiles())){
+   path=[]
+   if(alive&&!bot.hp)collectDrops(alive)
+  }
+ }
+ refresh()
 }
 ui('quickCombat').onclick=ui('panel').onclick=e=>{
  const action=e.target.closest('button')?.dataset.action
@@ -2037,6 +2325,11 @@ ui('quickCombat').onclick=ui('panel').onclick=e=>{
   duel.unfit(action)
   return refresh()
  }
+ if(tab==='Items'&&!viewItem&&pinned.includes(action))return usePinned(action)
+ return useAction(action)
+}
+function useAction(action){
+ if(!action)return
  if(catalog[action]){duel.fit(action);return refresh()}
  if(action==='stash'){
   for(const n of duel.itemsIn(''))if(pocketFor[n]===viewItem)duel.moveStack(n)
@@ -2077,7 +2370,8 @@ for(const [id,tipId] of [['panel','bagTip'],['wares','shopTip']]){
    const change=delta&&!toggle?' ('+(delta>0?'+':'')+delta+unit+')':''
    return '<div><span>'+label+'</span><strong class="'+tone(score)+'">'+value(before)+' → '+value(after)+change+'</strong></div>'
   }).join('')
-  const html='<div><b>'+c.name+'</b><strong class="'+verdict+'">'+c.verdict+'</strong></div><small>Compared with '+c.baseline+'</small>'+lines+(c.note?'<small>'+c.note+'</small>':'')
+  const effect={'Steel sword':'Rush up to '+chargeRange+' tiles and strike.',Bow:'Fire twice.',Staff:'Enhance your spell or staff strike.'}[target.dataset.action]
+  const html='<div><b>'+c.name+'</b><strong class="'+verdict+'">'+c.verdict+'</strong></div><small>Compared with '+c.baseline+'</small>'+lines+(c.note?'<small>'+c.note+'</small>':'')+(effect?'<small>Click before or during combat · '+effect+' 15s cooldown.</small>':'')
   if(tip.innerHTML!==html)tip.innerHTML=html
   tip.hidden=false
   const rect=target.getBoundingClientRect()
@@ -2550,7 +2844,11 @@ function attackEnemy(enemy){
  if(duel.locked)return say('Already fighting '+bot.name+'.')
  if(!duel.target(enemy))return
  bot=enemy
- if(duel.attack()){marker.visible=false;path=[];interactionTarget=null;refreshCombat()}
+ if(duel.attack(occupiedTiles())){
+  marker.visible=false;path=[];interactionTarget=null
+  if(!bot.hp)collectDrops(true)
+  refresh()
+ }
 }
 ui('whisper').onclick=()=>{
  ui('options').hidden=true;ui('whisperForm').hidden=false
@@ -2590,6 +2888,30 @@ chatLine.onkeydown=e=>{
  }
  chatLine.value='';chatLine.hidden=true;chatLine.blur()
 }
+function collectDrops(alive){
+ if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
+ if(duel.ground.size){
+  const pickup=duel.collectNearby()
+  for(const pile of pickup.changed){
+   if(pile.items.size)showLoot(pile)
+   else{
+    lootLabels.get(pile)?.remove()
+    lootLabels.delete(pile)
+    if(interactionTarget===pile)stop()
+   }
+  }
+  if(pickup.items.size)say((alive&&!bot.hp?bot.name+' defeated. ':'')+'Auto-picked up '+contents(pickup)+'.')
+ }
+}
+duel.onCharge=(steps,duration,target)=>{
+ const pos=hero.model.position
+ const points=[{x:pos.x,z:pos.z},...steps]
+ if(!steps.length){
+  const {x,z}=hero
+  points.push({x:x+.38*(target.x-x),z:z+.38*(target.z-z)},{x,z})
+ }
+ hero.dash={start:performance.now(),duration,points,target}
+}
 function tick(){
  if(!duel.locked){
   if(duel.action){
@@ -2613,27 +2935,16 @@ function tick(){
  }
  const alive=bot.hp
  duel.tick()
- if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
- if(duel.ground.size){
-  const pickup=duel.collectNearby()
-  for(const pile of pickup.changed){
-   if(pile.items.size)showLoot(pile)
-   else{
-    lootLabels.get(pile)?.remove()
-    lootLabels.delete(pile)
-    if(interactionTarget===pile)stop()
-   }
-  }
-  if(pickup.items.size)say((alive&&!bot.hp?bot.name+' defeated. ':'')+'Auto-picked up '+contents(pickup)+'.')
- }
+ collectDrops(alive)
  if(duel.locked){stop();face(hero,bot);face(bot,hero)}
  if(duel.respawn&&duel.action)stop()
 
- ui('ready').textContent=duel.weapon==='Staff'&&duel.staffMelee?'Staff melee · '+(duel.spell||'No spell'):duel.mode==='Magic'?'Staff · '+(duel.spell||'Select spell')+(duel.cooldown>duel.clock?' · '+((duel.cooldown-duel.clock)/5).toFixed(1)+'s':''):duel.mode==='Bow'?duel.bowMode+' · '+duel.stock.Arrows+' arrows':''
+ ui('ready').textContent=duel.weapon==='Staff'&&duel.staffMelee?'Staff melee · '+(duel.spell||'No spell'):duel.mode==='Magic'?'Staff · '+(duel.spell||'Select spell')+(duel.cooldown>duel.clock?' · '+((duel.cooldown-duel.clock)/5).toFixed(1)+'s':''):duel.mode==='Bow'?duel.bowMode+' · '+(duel.launching?'Unlimited rockets':duel.stock.Arrows+' arrows'):''
  locate()
  radar()
  const remaining=3-duel.rounds
- ui('retreat').textContent=duel.locked?(remaining>0?'Cannot retreat · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
+ for(const id of ['retreat','lock'])ui(id).classList.toggle('warning',duel.locked&&remaining>0)
+ ui('retreat').textContent=duel.locked?(remaining>0?'⚠ You can’t run away yet · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
  ui('place').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':hero.pk?'PvP active':'Peaceful')
  ui('level').textContent='Lv '+duel.characterLevel
  const life=ui('life')
@@ -2708,10 +3019,19 @@ function pose(a,now,dt){
   else if(now>=a.fallAt)return fallenPose(a,now)
  }
  const pos=a.model.position
+ if(a.dash){
+  const {start,duration,points,target}=a.dash
+  const progress=(now-start)/duration
+  const point=dashPoint(points,progress),ahead=dashPoint(points,progress+.035)
+  pos.set(point.x,.1,point.z)
+  if(progress>.85||points.length===3&&distance(a,points[0])<.5)face(a,target)
+  else a.heading=Math.atan2(ahead.x-point.x,ahead.z-point.z)
+  if(progress>=1)a.dash=null
+ }
  v.set(a.x,.1,a.z)
  const dist=pos.distanceTo(v)
- if(dist>3)pos.copy(v)
- const travel=dist>3?0:Math.min(dist,dt*.005)
+ if(!a.dash&&dist>3)pos.copy(v)
+ const travel=a.dash||dist>3?0:Math.min(dist,dt*.005)
  if(travel){
   if(a!==hero&&!duel.locked&&now-a.start>450)a.heading=Math.atan2(a.x-pos.x,a.z-pos.z)
   pos.lerp(v,travel/dist)
@@ -2719,7 +3039,8 @@ function pose(a,now,dt){
  }
  const turn=a.heading-a.model.rotation.y
  a.model.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt/55))
- a.moving+=((travel>0?1:0)-a.moving)*(1-Math.exp(-dt/55))
+ if(a.dash)a.stride+=dt*.029
+ a.moving+=((a.dash||travel>0?1:0)-a.moving)*(1-Math.exp(-dt/55))
  const walk=Math.sin(a.stride)*a.moving
  const lift=Math.cos(a.stride)*a.moving
  if(a.wings)for(const [i,wing] of a.wings.entries())wing.rotation.z=(i?1:-1)*(.48+.24*Math.sin(now/240)+.37*a.moving)
@@ -2750,8 +3071,8 @@ function pose(a,now,dt){
  }
  const attacking=m.arm
  const guarding=m.guard
- a.arms[0].rotation.set(-walk*.36-attacking*.74+.13,0,m.spread*.75-.06)
- a.arms[1].rotation.set(walk*.36-guarding*.71+.13,0,m.brace*.79+.06)
+ a.arms[0].rotation.set(-walk*.36-attacking*.74+.13,0,m.spread*.75-.06,'XYZ')
+ a.arms[1].rotation.set(walk*.36-guarding*.71+.13,0,m.brace*.79+.06,'XYZ')
  a.elbows[0].rotation.x=-.31-attacking*.24-.11*a.moving
  a.elbows[1].rotation.x=-.31-guarding*.29-.11*a.moving
  if(a===hero){
@@ -2774,8 +3095,20 @@ function pose(a,now,dt){
   helm.visible=duel.armor.Helm
   cloak.visible=duel.armor.Cloak
   cloak.rotation.x=.14+a.moving*.25+walk*.09
+  twoHander.visible=duel.weaponSpec?.type==='two-handed sword'
+  if(twoHander.visible)poseTwoHander(clip,elapsed,walk)
+  launcher.visible=duel.launching
+  if(launcher.visible){
+   const kick=clip.startsWith('Bow:')?Math.max(0,1-Math.abs(elapsed-clips[clip][1]-45)/135):0
+   launcher.position.set(-.37,1.54,-kick*.2)
+   launcher.rotation.x=-kick*.18
+   a.arms[0].rotation.set(-1.3-kick*.15,0,-.12)
+   a.arms[1].rotation.set(-1.27,-.65,.17)
+   a.elbows[0].rotation.x=-.83
+   a.elbows[1].rotation.x=-.46
+  }
   for(const [name,model] of Object.entries(gear)){
-   model.visible=name==='Shield'?duel.shield:name===duel.weapon
+   model.visible=name==='Shield'?duel.shield:name===duel.weapon&&!duel.launching&&!twoHander.visible
    if(name==='Bow'||name==='Staff')model.rotation.x=-a.arms[0].rotation.x-a.elbows[0].rotation.x+(name==='Staff'?(melee?m.arm:m.wrist):0)
   }
  }
@@ -2812,25 +3145,35 @@ renderer.setAnimationLoop(()=>{
   marker.scale.setScalar(.86+.55*Math.exp(-age/170)+.09*Math.sin(age*.012))
   if(!path.length&&age>430&&pos.distanceTo(marker.position)<.25)marker.visible=false
  }
+ for(let i=bursts.length-1;i>=0;i--){
+  const {burst,now:start}=bursts[i],t=(now-start)/350
+  if(t>=1){scene.remove(burst);bursts.splice(i,1);continue}
+  burst.scale.setScalar(.2+1.25*Math.sqrt(t))
+  for(const spark of burst.children)spark.scale.setScalar(.47*(1-t))
+ }
  for(let i=effects.length-1;i>=0;i--){
-  const {obj,start,origin,end,b,damage,maximum,absorbed,kind,height,duration}=effects[i],f=(now-start)/duration
+  const {obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration}=effects[i],f=(now-start)/duration
   if(f<0)continue
   if(obj){
    obj.visible=true
    if((b.hp||b.fallAt!=null)&&distance(b,end)<3)end.copy(b.model.position).add(v.set(0,1,0))
    obj.position.copy(origin).lerp(end,Math.min(1,f))
    obj.position.y+=Math.sin(f*Math.PI)*height
-   obj.quaternion.copy(camera.quaternion)
+   if(rocket)obj.lookAt(end)
+   else obj.quaternion.copy(camera.quaternion)
    obj.rotateZ(f*Math.PI*(kind==='Drain'?-3:kind==='Weaken'?5:2))
-   if(kind==='Drain'||kind==='Weaken')obj.scale.setScalar(1+.28*Math.sin(f*12))
+   if(kind==='Drain'||kind==='Weaken')obj.scale.setScalar((special==='Empower'?1.8:1)*(1+.28*Math.sin(f*12)))
   }
   if(f>=1){
+   if(special==='Charge')end.copy(b.model.position).add(v.set(0,1,0))
+   if(rocket||special==='Empower'||special==='Charge')starBurst(end,now)
    if(obj)scene.remove(obj)
    effects.splice(i,1)
    if(rangeDistance(b,origin)>bowModes['Long range'].reach+10)continue
    b.hurt=now
    b.splat.classList.toggle('maximum',!!maximum)
    b.splat.classList.toggle('blocked',!!absorbed&&!damage)
+   b.splat.classList.toggle('specialHit',!!special)
    const status=b!==hero&&(kind==='Root'||kind==='Weaken')
    b.splat.classList.toggle('statusHit',status)
    b.splat.textContent=status?kind+(damage?' · '+damage:''):

@@ -1,12 +1,12 @@
-import {clips,motion,collapse} from './motion.js'
-import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals} from './world.js'
+import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
+import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange} from './world.js'
 const ui=id=>document.getElementById(id)
 function say(message,tone){
  const log=ui('log')
  const line=document.createElement('div')
  line.textContent=message
  if(tone==='upgrade')line.className='upgrade'
- else if(message.startsWith('Cannot retreat'))line.className='warning'
+ else if(tone==='warning')line.className='warning'
  else if(message.startsWith('You · '))line.className='speech'
  if(!log.children.length)log.textContent=''
  log.append(line)
@@ -46,12 +46,25 @@ onkeydown=e=>{
  if(e.key==='Enter'&&!e.repeat){
   e.preventDefault();keys.clear();chatLine.hidden=false;chatLine.focus();return
  }
- if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE'].includes(e.code))return
+ const slot=pinned[['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code)]
+ const direct={KeyQ:0,KeyE:1,KeyR:2,F1:0,F2:1,F3:2}[e.code]
+ if(e.code==='Digit5'){
+  e.preventDefault()
+  if(!e.repeat)useAction(duel.backpackSlots()[4])
+  return
+ }
+ if(slot||direct!==undefined){
+  e.preventDefault()
+  if(e.repeat)return
+  if(slot)return usePinned(slot)
+  return selectTab(tabs[direct].textContent)
+ }
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD'].includes(e.code))return
  e.preventDefault()
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();pointer=null}
+onblur=()=>{keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -607,10 +620,63 @@ const worn={
 }
 // Isolate fitted metal colors from shared terrain and NPC materials.
 const blade=gear['Steel sword'].children[0]
+// A flared, swept blade with a bright cutting edge on both faces.
+const scimitar=new T.Group()
+gear['Steel sword'].add(scimitar)
+function sweptBlade(points,depth,color){
+ const contour=new T.Shape(points.map(([x,z])=>new T.Vector2(x,z)))
+ const geometry=new T.ExtrudeGeometry(contour,{depth,bevelEnabled:false})
+ const mesh=shape(0,depth/2,0,1,1,1,color,scimitar,geometry)
+ mesh.rotation.x=Math.PI/2
+ return mesh
+}
+const spine=[[-.055,.14],[-.052,.38],[-.025,.58],[.03,.77],[.125,.93],[.26,1.06],[.41,1.14]]
+const scimitarMetal=sweptBlade([...spine,[.29,.95],[.248,.8],[.235,.68],[.153,.53],[.085,.34],[.055,.14]],.064,0xe4faff)
+sweptBlade([...spine,[.136,.897],[.064,.75],[.008,.568],[-.026,.37],[-.04,.14]],.069,0xffefd3)
+shape(0,0,-.035,.074,.072,.29,0x532c24,scimitar)
+shape(0,0,-.185,.12,.112,.112,0xe9ad43,scimitar,stone)
+shape(0,0,.127,.16,.125,.15,0xe9ad43,scimitar,stone)
 const axeHead=shape(0,0,.84,.56,.14,.44,0xcedae5,gear['Steel sword'],stone)
+// Both hands follow a common grip in torso space.
+const twoHander=new T.Group()
+hero.body.add(twoHander)
+twoHander.visible=false
+const swordSteel=[
+ shape(0,.665,0,.272,.86,.106,0xe4faff,twoHander,new T.CylinderGeometry(.32,.5,1,4)),
+ shape(0,1.195,0,.174,.20,.068,0xe4faff,twoHander,new T.ConeGeometry(.5,1,4))
+]
+shape(0,0,0,.072,.44,.072,0x492a24,twoHander,band)
+for(let i=-3;i<=3;i++)shape(0,i*.056,0,.078,.012,.078,0x975739,twoHander,band)
+shape(0,-.235,0,.125,.15,.125,0xe9ad43,twoHander,stone)
+shape(0,.222,0,.29,.085,.095,0xe9ad43,twoHander)
+for(const side of [-1,1]){
+ shape(side*.214,.19,0,.19,.057,.074,0xdca652,twoHander).rotation.z=-side*.34
+ shape(side*.302,.159,0,.077,.086,.084,0xe9ad43,twoHander,stone)
+ shape(0,.602,side*.045,.026,.68,.012,0x587796,twoHander)
+}
+shape(0,.24,0,.14,.17,.134,0x587796,twoHander,stone)
+function poseTwoHander(clip,elapsed,walk){
+ const [pitch,angle,height,z]=swordGrip(clip,elapsed)
+ const lean=angle+.045*walk
+ const y=height+.016*Math.abs(walk)
+ twoHander.rotation.set(pitch,0,lean)
+ twoHander.position.set(0,y,z)
+ // Solve each arm from the shoulder to its own point on the handle.
+ for(let i=0;i<2;i++){
+  const arm=hero.arms[i],offset=i?-.09:.09
+  const dx=-offset*Math.sin(lean)-arm.position.x
+  const dy=y+offset*Math.cos(lean)*Math.cos(pitch)-arm.position.y
+  const dz=z+offset*Math.cos(lean)*Math.sin(pitch)
+  const reach=Math.min(.592,Math.hypot(dx,dy,dz))
+  const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
+  const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
+  arm.rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
+  hero.elbows[i].rotation.x=-bend
+ }
+}
 const tinted={
  ...worn,Helm:[helm.children[0]],Shield:[gear.Shield.children[1]],
- 'Steel sword':[blade,axeHead],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
+ 'Steel sword':[blade,axeHead,scimitarMetal,...swordSteel],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
 }
 for(const meshes of Object.values(tinted))for(const mesh of meshes){
  mesh.material=mesh.material.clone()
@@ -622,19 +688,41 @@ function updateKit(){
   for(const mesh of meshes)mesh.material.color.set(spec?.color??mesh.baseTint)
  }
  const type=catalog[duel.fitted['Steel sword']]?.type
+ scimitar.visible=type==='scimitar'
+ blade.visible=!scimitar.visible
  axeHead.visible=type==='axe'
- blade.scale.x=axeHead.visible?.07:type==='greatsword'?.18:.12
- blade.scale.z=({shortsword:.67,longsword:1.12,greatsword:1.42})[type]||.91
+ blade.scale.x=axeHead.visible?.07:.12
+ blade.scale.z=({shortsword:.67,longsword:1.12})[type]||.91
  blade.position.z=.09+blade.scale.z/2
  gear.Bow.scale.y=({shortbow:.8,longbow:1.32})[catalog[duel.fitted.Bow]?.type]||1
 }
+// Starfire is a magical ranged item with a separate shoulder pose.
+const launcher=new T.Group()
+hero.body.add(launcher)
+for(const [z,width,length,color] of [[0,.49,1.56,0x304154],[-.71,.59,.24,0x85472e],[.72,.63,.32,0xd28a35],[.9,.51,.08,0x1e2330],[.95,.33,.05,0xffbe43]]){
+ shape(0,0,z,width,length,width,color,launcher,band).rotation.x=Math.PI/2
+}
+for(const z of [-.48,.27,.53])shape(0,0,z,.54,.085,.54,0x5eeaff,launcher,band).rotation.x=Math.PI/2
+shape(-.24,0,.02,.14,.26,.28,0xff9a28,launcher,stone)
+const bursts=[]
+function starBurst(at,now){
+ const burst=new T.Group()
+ burst.position.copy(at)
+ for(let i=0;i<14;i++){
+  const a=i*2.4,y=(i-6.5)/7,r=Math.sqrt(1-y*y)
+  shape(Math.cos(a)*r,y,Math.sin(a)*r,.4,.4,.4,i%2?0xff7927:0xffea75,burst,stone)
+ }
+ scene.add(burst)
+ bursts.push({burst,now})
+}
 const effects=[],v=new T.Vector3()
 function face(a,b){a.heading=Math.atan2(b.x-a.x,b.z-a.z)}
-function animate(a,b,kind,damage,maximum,absorbed){
+function animate(a,b,kind,damage,maximum,absorbed,special){
  const now=performance.now()
  face(a,b);a.start=now;a.kind=kind
  const melee=kind==='Melee'
  const bow=kind==='Bow'
+ const rocket=bow&&a===hero&&duel.launching
  const style=a!==hero?(bow?'Accurate':'Controlled'):bow?duel.bowMode:duel.style
  a.clip=melee||bow?kind+':'+style:kind
  if(a===hero&&melee&&!duel.weapon){
@@ -642,10 +730,16 @@ function animate(a,b,kind,damage,maximum,absorbed){
   a.punchIndex=((a.punchIndex||0)+1)%3
  }
  const release=clips[a.clip][1]
+ const charging=special==='Charge'&&a.dash
+ if(charging)a.start=a.dash.start+a.dash.duration-release
  const obj=melee?null:new T.Group()
  if(obj){
   scene.add(obj);obj.visible=false
-  if(bow){
+  if(rocket){
+   shape(0,0,0,.39,.39,.83,0xff632d,obj,oval)
+   shape(0,0,.4,.34,.46,.34,0xffdf68,obj,cone).rotation.x=Math.PI/2
+   shape(0,0,-.61,.29,.89,.29,0x62edff,obj,cone).rotation.x=-Math.PI/2
+  }else if(bow){
    for(const angle of [0,Math.PI/2]){
     const spark=shape(0,0,0,.17,.59,.17,0x5aff66,obj,stone)
     spark.rotation.z=angle
@@ -665,12 +759,14 @@ function animate(a,b,kind,damage,maximum,absorbed){
  }
  const origin=a.model.position.clone()
  const end=b.model.position.clone()
- origin.y+=a.role==='dragon'?2.25:1.1;end.y+=1
- const height=bow?({'Rapid fire':.1,Accurate:.22,'Long range':1.85})[style]:({Root:-.78,Ember:1.15,Drain:.62,Bolt:.1})[kind]??.45
- const start=now+(melee?0:release)
- const duration=melee?release:bow?(style==='Long range'?510:280):420
+ origin.y+=rocket?1.52:a.role==='dragon'?2.25:1.1;end.y+=1
+ const height=rocket?.33:bow?({'Rapid fire':.1,Accurate:.22,'Long range':1.85})[style]:({Root:-.78,Ember:1.15,Drain:.62,Bolt:.1})[kind]??.45
+ const empowered=special==='Empower'
+ if(empowered&&obj)obj.scale.setScalar(1.8)
+ const start=now+(melee?0:release)+(special==='Double Tap'?190:0)
+ const duration=charging?a.dash.duration:melee?release:rocket?560:bow?(style==='Long range'?510:280):420
  if(b!==hero&&damage>=b.hp)b.fallAt=start+duration
- effects.push({obj,start,origin,end,b,damage,maximum,absorbed,kind,height,duration})
+ effects.push({obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
 
 }
 const duel=new Duel(hero,bot,say,animate)
@@ -693,7 +789,7 @@ duel.onXP=(skills,amount,levels)=>{
  xpTimer=setTimeout(()=>toast.hidden=true,levels.length?2400:1100)
 }
 let path=[],interactionTarget=null,afterDoor=null
-function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null}
+function stop(){afterDoor=null;marker.visible=false;path=[];interactionTarget=null;duel.action=null;duel.opener=null}
 hero.pk=true
 ui('pk').onclick=()=>{
  if(!safe(hero))return say('Return to a sanctuary to change PvP status.')
@@ -723,8 +819,11 @@ function icon(name){
  return '<svg aria-hidden="true" viewBox="0 0 40 40">'+iconArt(name)+'</svg>'
 }
 function iconArt(name){
+ if(catalog[name]?.type==='rocket')return '<g transform="rotate(40 20 20)"><rect x="13" y="6" width="14" height="29" rx="3" fill="#53667d"/><path fill="'+catalog[name].color+'" d="M9 3H31V12H9ZM10 30H30V37H10Z"/><path stroke="#64f5ff" stroke-width="3" d="M12 16H28M12 23H28"/></g>'
  const spec=catalog[name]
  if(spec){
+  if(spec.type==='two-handed sword')return '<g transform="rotate(39 20 20)"><path fill="'+spec.color+'" stroke="#eceff2" d="M20 0L23 6V27H17V6Z"/><path stroke="#465366" d="M20 6V26"/><path stroke="#a26440" stroke-width="3" d="M20 27V38"/><path stroke="#ffcc62" stroke-width="3" fill="none" d="M11 29L16 26H24L29 29M17 38H23"/></g>'
+  if(spec.type==='scimitar')return '<g transform="rotate(30 20 20)"><path fill="'+spec.color+'" stroke="#fff3d8" stroke-width="1.3" d="M15 28Q9 10 29 1Q22 8 24 16L19 28Z"/><path stroke="#fff3d8" fill="none" d="M16 25Q13 12 25 5"/><path stroke="#864627" stroke-width="4" d="M17 28V37"/><path stroke="#ffcf65" stroke-width="3" d="M10 26L24 28M14 37H20"/></g>'
   const art=spec.type==='axe'?'<path stroke="#a16739" stroke-width="5" d="M7 37L28 5"/><path fill="#effbff" d="M8 3L32 12L28 26Q9 22 8 3Z"/>':iconArt(spec.slot)
   return '<circle cx="20" cy="20" r="18" fill="'+spec.color+'" opacity=".21"/>'+art+'<rect x="6" y="36" width="28" height="3" fill="'+spec.color+'"/>'
  }
@@ -787,15 +886,38 @@ for(const id of Object.keys(pockets))ui(id).onclick=()=>{
  ui('panel').scrollTop=0
 }
 const tabs=[...document.querySelectorAll('nav button')]
-for(const btn of tabs)btn.onclick=()=>{viewItem='';tab=tab===btn.textContent?'':btn.textContent;refresh();ui('panel').scrollTop=0}
+function selectTab(name){
+ if(tab===name&&!viewItem)return
+ viewItem=''
+ tab=name
+ refresh()
+ ui('panel').scrollTop=0
+}
+for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
 function combatHeading(d){
  const fixed=d.mode==='Magic'&&d.spellRange(d.spell)[0]===d.maxHit
- const hit=d.maxHit?(fixed?'On-hit ':'Max hit ')+d.maxHit:'No damage'
+ const maximum=d.maxHit
+ const hit=maximum?(fixed?'On-hit ':'Max hit ')+maximum:'No damage'
  return '<h3 class="combatHeading"><span>'+(d.gearName(d.weapon)||'Unarmed')+'</span><strong>'+hit+'</strong></h3>'
 }
-let quickState=''
+// Replacing a pressed button before pointerup can cancel the browser's click.
+let pressedControl=null
+document.addEventListener('pointerdown',e=>{
+ if(e.button!==0)return
+ const panel=e.target.closest('#panel,#quickCombat')
+ if(panel&&e.target.closest('button[data-action]')){
+  pressedControl={panel,id:e.pointerId}
+ }
+},true)
+function releaseControl(e){
+ if(pressedControl?.id===e.pointerId)pressedControl=null
+}
+document.addEventListener('pointerup',releaseControl,true)
+document.addEventListener('pointercancel',releaseControl,true)
+let quickState='',panelMarkup=''
 function refreshCombat(){
  const d=duel,box=ui('quickCombat')
+ if(pressedControl?.panel===box)return
  box.hidden=!(d.locked||d.action||d.alert)
  if(box.hidden)return
  const state=JSON.stringify([d.gearName(d.weapon),d.maxHit,d.style,d.bowMode,d.staffMelee,d.spell])
@@ -835,6 +957,7 @@ function endDrag(){
 bagPanel.ondragstart=e=>{
  const source=e.target.closest('[draggable="true"][data-slot]')
  if(!source)return
+ pressedControl=null
  dragging=source
  ui('bagTip').hidden=true
  e.dataTransfer.effectAllowed='move'
@@ -863,9 +986,13 @@ bagPanel.ondrop=e=>{
 }
 bagPanel.ondragend=endDrag
 function showBarrier(){
- const timer=ui('shieldClock')
- const remaining=duel.shieldReady-duel.clock
- if(timer)timer.textContent=remaining>0?Math.ceil(remaining/5)+'s':''
+ for(const [i,slot] of pinned.entries()){
+  const badge=ui('ability'+i)
+  if(!badge)continue
+  const left=(slot==='Shield'?duel.shieldReady:duel.abilityReady[slot])-duel.clock
+  const text=left>0?Math.ceil(left/5)+'s':''
+  if(badge.textContent!==text)badge.textContent=text
+ }
  const life=ui('life')
  const unit=94/duel.maxHP
  life.style.setProperty('--hp',hero.hp*unit+'px')
@@ -875,7 +1002,7 @@ function refresh(){
  showBarrier()
  refreshCombat()
  const d=duel,w=d.weapon,off=d.shield?'Shield':null,panel=ui('panel')
- if(dragging)return
+ if(dragging||pressedControl?.panel===panel)return
  const backpack=tab==='Items'&&!viewItem?d.backpackSlots():null
  const state=JSON.stringify([tab,viewItem,d.bagOrder,d.locations,d.xp,d.fitted,d.prayer,[...d.owned],w,off,d.armor,d.goods,d.food,d.stock,d.style,d.locked,d.spell,d.bowMode,d.staffMelee])
  if(state===previous)return
@@ -925,7 +1052,7 @@ function refresh(){
    const drag=!viewItem&&i>=pinned.length?'draggable="true" data-slot="'+i+'" ':''
    const active=n===w||n===off
    const toggle=pinned.includes(n)?' aria-pressed="'+active+'"':''
-   const label=itemName(n)+(n==='Shield'?'<span id="shieldClock"></span>':'')
+   const label=itemName(n)+(pinned.includes(n)?'<small class="ability" id="ability'+i+'"></small>':'')
    if(!d.count(n))return '<button class="slot reserved" disabled>'+icon(n)+label+'</button>'
    const info=catalog[duel.fitted[n]||n]?.detail||descriptions[n]||'Used in the Spells tab.'
    return '<button class="slot" '+drag+(catalog[n]||pinned.includes(n)||n in d.armor?'':'title="'+info+'"')+' data-action="'+n+'"'+toggle+'>'+icon(d.fitted[n]||n)+(n in pocketFor||n in d.goods?'<strong>'+d.count(n)+'</strong>':'')+label+'</button>'
@@ -949,7 +1076,7 @@ function refresh(){
     body+=w==='Staff'?'<div class="staffStyles">'+options+'</div>':options
    }
   }
-  hint=w==='Bow'?d.stock.Arrows+' arrows · Long range fires across the river, even from Alderford’s bank. Scroll out to see farther.':'Switch weapons, spells or styles without losing your target.'
+  hint=d.launching?'Unlimited rockets · Single target · Trains Ranged':w==='Bow'?d.stock.Arrows+' arrows · Long range fires across the river, even from Alderford’s bank. Scroll out to see farther.':'Switch weapons, spells or styles without losing your target.'
  }else{
   body='<h3>Spellbook · '+d.spellReach+' tile range</h3>'
   for(const name of Object.keys(recipes)){
@@ -962,9 +1089,24 @@ function refresh(){
   }
   hint='Select a spell, equip a staff and click an opponent. Autocasts every '+(8-(catalog[d.fitted.Staff]?.speed||0))/5+'s when in range. '+(w==='Staff'?'Staff supplies Air.':'Equip Staff for free Air.')
  }
+ const markup=body+(hint?'<small id="hint">'+hint+'</small>':'')
+ // XP, ammo and cooldowns often change without changing this view.
+ if(markup===panelMarkup)return
+ panelMarkup=markup
  ui('bagTip').hidden=true
- panel.innerHTML=body+(hint?'<small id="hint">'+hint+'</small>':'')
+ panel.innerHTML=markup
  showBarrier()
+}
+function usePinned(action){
+ if(action==='Shield')duel.equip(action)
+ else{
+  const alive=bot.hp
+  if(duel.activateSlot(action,occupiedTiles())){
+   path=[]
+   if(alive&&!bot.hp)collectDrops(alive)
+  }
+ }
+ refresh()
 }
 ui('quickCombat').onclick=ui('panel').onclick=e=>{
  const action=e.target.closest('button')?.dataset.action
@@ -973,6 +1115,11 @@ ui('quickCombat').onclick=ui('panel').onclick=e=>{
   duel.unfit(action)
   return refresh()
  }
+ if(tab==='Items'&&!viewItem&&pinned.includes(action))return usePinned(action)
+ return useAction(action)
+}
+function useAction(action){
+ if(!action)return
  if(catalog[action]){duel.fit(action);return refresh()}
  if(action==='stash'){
   for(const n of duel.itemsIn(''))if(pocketFor[n]===viewItem)duel.moveStack(n)
@@ -1013,7 +1160,8 @@ for(const [id,tipId] of [['panel','bagTip'],['wares','shopTip']]){
    const change=delta&&!toggle?' ('+(delta>0?'+':'')+delta+unit+')':''
    return '<div><span>'+label+'</span><strong class="'+tone(score)+'">'+value(before)+' → '+value(after)+change+'</strong></div>'
   }).join('')
-  const html='<div><b>'+c.name+'</b><strong class="'+verdict+'">'+c.verdict+'</strong></div><small>Compared with '+c.baseline+'</small>'+lines+(c.note?'<small>'+c.note+'</small>':'')
+  const effect={'Steel sword':'Rush up to '+chargeRange+' tiles and strike.',Bow:'Fire twice.',Staff:'Enhance your spell or staff strike.'}[target.dataset.action]
+  const html='<div><b>'+c.name+'</b><strong class="'+verdict+'">'+c.verdict+'</strong></div><small>Compared with '+c.baseline+'</small>'+lines+(c.note?'<small>'+c.note+'</small>':'')+(effect?'<small>Click before or during combat · '+effect+' 15s cooldown.</small>':'')
   if(tip.innerHTML!==html)tip.innerHTML=html
   tip.hidden=false
   const rect=target.getBoundingClientRect()
@@ -1486,7 +1634,11 @@ function attackEnemy(enemy){
  if(duel.locked)return say('Already fighting '+bot.name+'.')
  if(!duel.target(enemy))return
  bot=enemy
- if(duel.attack()){marker.visible=false;path=[];interactionTarget=null;refreshCombat()}
+ if(duel.attack(occupiedTiles())){
+  marker.visible=false;path=[];interactionTarget=null
+  if(!bot.hp)collectDrops(true)
+  refresh()
+ }
 }
 ui('whisper').onclick=()=>{
  ui('options').hidden=true;ui('whisperForm').hidden=false
@@ -1526,6 +1678,30 @@ chatLine.onkeydown=e=>{
  }
  chatLine.value='';chatLine.hidden=true;chatLine.blur()
 }
+function collectDrops(alive){
+ if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
+ if(duel.ground.size){
+  const pickup=duel.collectNearby()
+  for(const pile of pickup.changed){
+   if(pile.items.size)showLoot(pile)
+   else{
+    lootLabels.get(pile)?.remove()
+    lootLabels.delete(pile)
+    if(interactionTarget===pile)stop()
+   }
+  }
+  if(pickup.items.size)say((alive&&!bot.hp?bot.name+' defeated. ':'')+'Auto-picked up '+contents(pickup)+'.')
+ }
+}
+duel.onCharge=(steps,duration,target)=>{
+ const pos=hero.model.position
+ const points=[{x:pos.x,z:pos.z},...steps]
+ if(!steps.length){
+  const {x,z}=hero
+  points.push({x:x+.38*(target.x-x),z:z+.38*(target.z-z)},{x,z})
+ }
+ hero.dash={start:performance.now(),duration,points,target}
+}
 function tick(){
  if(!duel.locked){
   if(duel.action){
@@ -1549,27 +1725,16 @@ function tick(){
  }
  const alive=bot.hp
  duel.tick()
- if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
- if(duel.ground.size){
-  const pickup=duel.collectNearby()
-  for(const pile of pickup.changed){
-   if(pile.items.size)showLoot(pile)
-   else{
-    lootLabels.get(pile)?.remove()
-    lootLabels.delete(pile)
-    if(interactionTarget===pile)stop()
-   }
-  }
-  if(pickup.items.size)say((alive&&!bot.hp?bot.name+' defeated. ':'')+'Auto-picked up '+contents(pickup)+'.')
- }
+ collectDrops(alive)
  if(duel.locked){stop();face(hero,bot);face(bot,hero)}
  if(duel.respawn&&duel.action)stop()
 
- ui('ready').textContent=duel.weapon==='Staff'&&duel.staffMelee?'Staff melee · '+(duel.spell||'No spell'):duel.mode==='Magic'?'Staff · '+(duel.spell||'Select spell')+(duel.cooldown>duel.clock?' · '+((duel.cooldown-duel.clock)/5).toFixed(1)+'s':''):duel.mode==='Bow'?duel.bowMode+' · '+duel.stock.Arrows+' arrows':''
+ ui('ready').textContent=duel.weapon==='Staff'&&duel.staffMelee?'Staff melee · '+(duel.spell||'No spell'):duel.mode==='Magic'?'Staff · '+(duel.spell||'Select spell')+(duel.cooldown>duel.clock?' · '+((duel.cooldown-duel.clock)/5).toFixed(1)+'s':''):duel.mode==='Bow'?duel.bowMode+' · '+(duel.launching?'Unlimited rockets':duel.stock.Arrows+' arrows'):''
  locate()
  radar()
  const remaining=3-duel.rounds
- ui('retreat').textContent=duel.locked?(remaining>0?'Cannot retreat · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
+ for(const id of ['retreat','lock'])ui(id).classList.toggle('warning',duel.locked&&remaining>0)
+ ui('retreat').textContent=duel.locked?(remaining>0?'⚠ You can’t run away yet · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
  ui('place').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':hero.pk?'PvP active':'Peaceful')
  ui('level').textContent='Lv '+duel.characterLevel
  const life=ui('life')
@@ -1644,10 +1809,19 @@ function pose(a,now,dt){
   else if(now>=a.fallAt)return fallenPose(a,now)
  }
  const pos=a.model.position
+ if(a.dash){
+  const {start,duration,points,target}=a.dash
+  const progress=(now-start)/duration
+  const point=dashPoint(points,progress),ahead=dashPoint(points,progress+.035)
+  pos.set(point.x,.1,point.z)
+  if(progress>.85||points.length===3&&distance(a,points[0])<.5)face(a,target)
+  else a.heading=Math.atan2(ahead.x-point.x,ahead.z-point.z)
+  if(progress>=1)a.dash=null
+ }
  v.set(a.x,.1,a.z)
  const dist=pos.distanceTo(v)
- if(dist>3)pos.copy(v)
- const travel=dist>3?0:Math.min(dist,dt*.005)
+ if(!a.dash&&dist>3)pos.copy(v)
+ const travel=a.dash||dist>3?0:Math.min(dist,dt*.005)
  if(travel){
   if(a!==hero&&!duel.locked&&now-a.start>450)a.heading=Math.atan2(a.x-pos.x,a.z-pos.z)
   pos.lerp(v,travel/dist)
@@ -1655,7 +1829,8 @@ function pose(a,now,dt){
  }
  const turn=a.heading-a.model.rotation.y
  a.model.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt/55))
- a.moving+=((travel>0?1:0)-a.moving)*(1-Math.exp(-dt/55))
+ if(a.dash)a.stride+=dt*.029
+ a.moving+=((a.dash||travel>0?1:0)-a.moving)*(1-Math.exp(-dt/55))
  const walk=Math.sin(a.stride)*a.moving
  const lift=Math.cos(a.stride)*a.moving
  if(a.wings)for(const [i,wing] of a.wings.entries())wing.rotation.z=(i?1:-1)*(.48+.24*Math.sin(now/240)+.37*a.moving)
@@ -1686,8 +1861,8 @@ function pose(a,now,dt){
  }
  const attacking=m.arm
  const guarding=m.guard
- a.arms[0].rotation.set(-walk*.36-attacking*.74+.13,0,m.spread*.75-.06)
- a.arms[1].rotation.set(walk*.36-guarding*.71+.13,0,m.brace*.79+.06)
+ a.arms[0].rotation.set(-walk*.36-attacking*.74+.13,0,m.spread*.75-.06,'XYZ')
+ a.arms[1].rotation.set(walk*.36-guarding*.71+.13,0,m.brace*.79+.06,'XYZ')
  a.elbows[0].rotation.x=-.31-attacking*.24-.11*a.moving
  a.elbows[1].rotation.x=-.31-guarding*.29-.11*a.moving
  if(a===hero){
@@ -1710,8 +1885,20 @@ function pose(a,now,dt){
   helm.visible=duel.armor.Helm
   cloak.visible=duel.armor.Cloak
   cloak.rotation.x=.14+a.moving*.25+walk*.09
+  twoHander.visible=duel.weaponSpec?.type==='two-handed sword'
+  if(twoHander.visible)poseTwoHander(clip,elapsed,walk)
+  launcher.visible=duel.launching
+  if(launcher.visible){
+   const kick=clip.startsWith('Bow:')?Math.max(0,1-Math.abs(elapsed-clips[clip][1]-45)/135):0
+   launcher.position.set(-.37,1.54,-kick*.2)
+   launcher.rotation.x=-kick*.18
+   a.arms[0].rotation.set(-1.3-kick*.15,0,-.12)
+   a.arms[1].rotation.set(-1.27,-.65,.17)
+   a.elbows[0].rotation.x=-.83
+   a.elbows[1].rotation.x=-.46
+  }
   for(const [name,model] of Object.entries(gear)){
-   model.visible=name==='Shield'?duel.shield:name===duel.weapon
+   model.visible=name==='Shield'?duel.shield:name===duel.weapon&&!duel.launching&&!twoHander.visible
    if(name==='Bow'||name==='Staff')model.rotation.x=-a.arms[0].rotation.x-a.elbows[0].rotation.x+(name==='Staff'?(melee?m.arm:m.wrist):0)
   }
  }
@@ -1748,25 +1935,35 @@ renderer.setAnimationLoop(()=>{
   marker.scale.setScalar(.86+.55*Math.exp(-age/170)+.09*Math.sin(age*.012))
   if(!path.length&&age>430&&pos.distanceTo(marker.position)<.25)marker.visible=false
  }
+ for(let i=bursts.length-1;i>=0;i--){
+  const {burst,now:start}=bursts[i],t=(now-start)/350
+  if(t>=1){scene.remove(burst);bursts.splice(i,1);continue}
+  burst.scale.setScalar(.2+1.25*Math.sqrt(t))
+  for(const spark of burst.children)spark.scale.setScalar(.47*(1-t))
+ }
  for(let i=effects.length-1;i>=0;i--){
-  const {obj,start,origin,end,b,damage,maximum,absorbed,kind,height,duration}=effects[i],f=(now-start)/duration
+  const {obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration}=effects[i],f=(now-start)/duration
   if(f<0)continue
   if(obj){
    obj.visible=true
    if((b.hp||b.fallAt!=null)&&distance(b,end)<3)end.copy(b.model.position).add(v.set(0,1,0))
    obj.position.copy(origin).lerp(end,Math.min(1,f))
    obj.position.y+=Math.sin(f*Math.PI)*height
-   obj.quaternion.copy(camera.quaternion)
+   if(rocket)obj.lookAt(end)
+   else obj.quaternion.copy(camera.quaternion)
    obj.rotateZ(f*Math.PI*(kind==='Drain'?-3:kind==='Weaken'?5:2))
-   if(kind==='Drain'||kind==='Weaken')obj.scale.setScalar(1+.28*Math.sin(f*12))
+   if(kind==='Drain'||kind==='Weaken')obj.scale.setScalar((special==='Empower'?1.8:1)*(1+.28*Math.sin(f*12)))
   }
   if(f>=1){
+   if(special==='Charge')end.copy(b.model.position).add(v.set(0,1,0))
+   if(rocket||special==='Empower'||special==='Charge')starBurst(end,now)
    if(obj)scene.remove(obj)
    effects.splice(i,1)
    if(rangeDistance(b,origin)>bowModes['Long range'].reach+10)continue
    b.hurt=now
    b.splat.classList.toggle('maximum',!!maximum)
    b.splat.classList.toggle('blocked',!!absorbed&&!damage)
+   b.splat.classList.toggle('specialHit',!!special)
    const status=b!==hero&&(kind==='Root'||kind==='Weaken')
    b.splat.classList.toggle('statusHit',status)
    b.splat.textContent=status?kind+(damage?' · '+damage:''):

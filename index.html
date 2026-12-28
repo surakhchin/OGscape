@@ -170,7 +170,8 @@ summary{cursor:pointer}
 #log{line-height:1.35;overflow-wrap:anywhere;max-height:10.8em;overflow:auto;scrollbar-width:thin}
 #log>div{color:#c3cec4}
 #log>div:last-child{color:#fff3d3;font-weight:bold}
-#log>div.warning{color:#ffca74}
+#log>div.warning,#retreat.warning,#lock.warning{color:#ff6868;font-weight:bold;text-shadow:0 1px 2px #180000}
+#retreat.warning{border-left:3px solid #ff5050;padding-left:6px;background:linear-gradient(90deg,#5a080893,transparent)}
 #log>div.upgrade{color:#83ef9c}
 #log>div.speech{color:#97e6f5}
 #log:has(>div:nth-child(5)){margin-block:3px}
@@ -184,8 +185,10 @@ summary{cursor:pointer}
 .slot.dragSource{opacity:.48}
 .slot.dropTarget{border-color:#ffe084;background:#52502e;box-shadow:inset 0 0 0 1px #ffe084}
 #life:after{content:"";position:absolute;inset:0 auto 0 var(--hp);width:var(--barrier);background:white;transition:left .15s,width .15s;z-index:-1}
-#shieldClock:not(:empty){position:absolute;top:2px;right:2px;padding:2px 4px;border-radius:4px;background:#10202bef;color:#ecfaff;font:bold 12px Georgia}
 .splat.blocked{background:#eaf8ff;color:#173446;border-color:white;border-radius:6px}
+.slot .ability{display:block;min-height:16px;margin:3px 2px 1px;border-radius:3px;background:#181f21;color:#ffdf93;font:bold 11px/16px Georgia;white-space:nowrap}
+.splat.specialHit{box-shadow:0 0 13px #ffe38b;border-color:#fff7b9}
+.slot .ability:empty{background:transparent}
 </style>
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
@@ -221,5 +224,5 @@ summary{cursor:pointer}
 </div>
 <button id="mini" title="Open map · Red enemies, gold resources, blue chests" aria-label="Open world map"><svg id="radar" aria-hidden="true"></svg></button>
 <div id="bubble" hidden></div>
-<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · ← → rotate · ↑ ↓ tilt · Scroll to zoom</small></footer>
+<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module" src="./game.js"></script>

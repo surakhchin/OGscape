@@ -84,6 +84,7 @@ export function canFight(player,enemy){
 
 export const distance=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.z-b.z)
 export const rangedReach=24
+export const chargeRange=48
 export const rangeDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const bowModes={
  Accurate:{reach:22,ticks:6,accuracy:1},
@@ -92,6 +93,7 @@ export const bowModes={
 }
 export const pinned=['Steel sword','Shield','Bow','Staff']
 export const pocketFor={Air:'runes',Water:'runes',Earth:'runes',Fire:'runes',Arrows:'quiver',Apple:'food'}
+export const abilities={'Steel sword':'Charge',Bow:'Double Tap',Staff:'Empower'}
 export const weapons=['Steel sword','Bow','Staff']
 export const recipes={Bolt:{Air:2,Fire:1},Root:{Air:1,Earth:2},Weaken:{Air:1,Water:2},Frost:{Water:2,Earth:1},Ember:{Fire:3,Air:2},Drain:{Water:1,Earth:2,Fire:1}}
 export const threshold=level=>20*level*(level-1)
@@ -117,14 +119,17 @@ for(const [i,metal] of metals.entries()){
  for(const slot of ['Helm','Mail','Greaves','Boots','Shield'])add(slot.toLowerCase(),slot,'Armor')
  add('shortsword','Steel sword','Melee',{speed:1})
  add('longsword','Steel sword','Melee',{power:rank+2})
+ add('scimitar','Steel sword','Melee',{power:rank+1,speed:1})
  add('axe','Steel sword','Melee',{power:rank+3,speed:-1})
- add('greatsword','Steel sword','Melee',{two:true,power:rank+5,speed:-1})
+ add('two-handed sword','Steel sword','Melee',{two:true,power:rank+5,speed:-1})
  add('shortbow','Bow','Bows',{speed:1,two:true})
  add('recurve bow','Bow','Bows',{power:rank+2,two:true})
  add('longbow','Bow','Bows',{power:rank+3,reach:8,speed:-1,two:true})
  add('swift staff','Staff','Staffs',{speed:2,onHit:1})
  add('storm staff','Staff','Staffs',{power:rank+2,onHit:2})
  add('spire staff','Staff','Staffs',{reach:6,power:rank+1,onHit:1})
+ add('bazooka','Bow','Bows',{type:'rocket',power:rank+8,reach:8,speed:-5,two:true})
+ catalog[metal+' bazooka'].detail+=' · Unlimited rockets'
 }
 export class Duel {
  constructor(player,rival,notify,animate,random=Math.random){
@@ -141,6 +146,7 @@ export class Duel {
   this.barrier=0
   this.barrierUntil=0
   this.shieldReady=0
+  this.abilityReady={'Steel sword':0,Bow:0,Staff:0}
   this.armor={Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false}
   this.stock={Arrows:1000,Air:1000,Fire:1000,Earth:1000,Water:1000}
   this.locations={...pocketFor}
@@ -153,6 +159,9 @@ export class Duel {
   this.reset()
  }
  starterKit(){
+  this.style='Aggressive'
+  this.spell='Root'
+  this.bowMode='Rapid fire'
   this.prayer='Melee'
   this.goods.Coins=1000000
   this.food=300
@@ -162,6 +171,7 @@ export class Duel {
   this.weapon='Steel sword'
   this.shield=true
   for(const slot in this.armor)this.armor[slot]=true
+
  }
  level(skill){return skillLevel(this.xp[skill])}
  get characterLevel(){
@@ -169,6 +179,7 @@ export class Duel {
   return Math.round(skills.reduce((sum,s)=>sum+this.level(s),0)/skills.length)
  }
  get weaponSpec(){return catalog[this.fitted[this.weapon]]}
+ get launching(){return this.weaponSpec?.type==='rocket'}
  get twoHands(){return this.weapon==='Bow'||!!this.weaponSpec?.two}
  get armorReduction(){
   return Object.entries(this.fitted).reduce((sum,[slot,n])=>sum+((slot==='Shield'?this.shield:this.armor[slot])?catalog[n].rank:0),0)
@@ -185,6 +196,7 @@ export class Duel {
   this.notify(name+' equipped. '+catalog[name].detail)
  }
  unfit(slot){
+  if(this.opener===slot)this.opener=null
   if(this.weapon===slot){
    this.weapon=null
    if(this.action)this.action=this.mode
@@ -230,11 +242,17 @@ export class Duel {
    if(slot==='Cloak')stat('Bow max hit',active?1:0,1)
    if(slot==='Shield'){
     stat('Barrier HP',current?shieldPower(old):0,shieldPower(next))
-    note='Toggle on · 5s barrier · 15s cooldown'+(this.twoHands?' · Puts away your two-handed weapon':'')
+    note='Click · 5s barrier · 15s cooldown'+(this.twoHands?' · Puts away your two-handed weapon':'')
    }
   }
   const up=rows.some(r=>r.score>0),down=rows.some(r=>r.score<0)
-  const verdict=current===name&&active?'Equipped':up&&down?'Trade-off':up?'Upgrade':down?'Downgrade':'Same stats'
+  // Starter weapons progress through base, Fine, Royal and Dragon.
+  const skill={'Steel sword':'Attack',Bow:'Ranged',Staff:'Magic'}[slot]
+  const rank=item=>catalog[item]?.rank??(skill&&item===slot?[0,3,5,7][this.tier(skill)]:0)
+  const change=rank(name)-rank(current)
+  const verdict=current===name&&active?'Equipped':
+   change>0?'Upgrade':change<0?'Downgrade':
+   up&&down?'Trade-off':up?'Upgrade':down?'Downgrade':'Same stats'
   return {name:name===slot&&!this.fitted[slot]?this.gearName(slot):name,baseline:current?this.gearName(current):'Empty slot',rows,note,verdict}
  }
  get saleLoot(){
@@ -275,6 +293,11 @@ export class Duel {
   const offset=Math.max(0,this.characterLevel-10)
   const rank=dragon?Math.min(7,6+Math.floor(this.random()*2+offset/10)):
    Math.min(6,1+Math.floor(danger(enemy.spawn||enemy)/2+offset/5+this.random()*2))
+  // Reserve one in four dragon drops for swords, keeping the regular pool intact.
+  if(dragon&&this.random()<.25){
+   const swords=['shortsword','longsword','scimitar','two-handed sword']
+   return metals[rank-1]+' '+swords[Math.floor(this.random()*swords.length)]
+  }
   const armor=this.random()<.6
   const pool=Object.values(catalog).filter(s=>s.rank===rank&&(s.category==='Armor')===armor)
   return pool[Math.floor(this.random()*pool.length)].name
@@ -474,10 +497,66 @@ export class Duel {
   this.ground.delete(id)
   return true
  }
+ activateSlot(slot,occupied=new Set()){
+  if(!weapons.includes(slot)||!this.count(slot))return false
+  this.equip(slot)
+  this.opener=null
+  if(!this.locked&&!this.action){
+   if(this.clock>=this.abilityReady[slot])this.opener=slot
+   return false
+  }
+  const p=this.player,b=this.rival
+  if(!p.pk||!b.hp||this.respawn||safe(b))return false
+  const charge=slot==='Steel sword'
+  const remaining=this.abilityReady[slot]-this.clock
+  if(remaining>0){
+   if(charge)this.notify('Charge ready in '+Math.ceil(remaining/5)+'s.')
+   return false
+  }
+  if(!charge&&!this.eligible())return false
+  if(this.mode==='Melee'){
+   if(charge){
+    if(rangeDistance(p,b)>chargeRange){
+     this.notify('Charge out of range · '+chargeRange+' tiles maximum.')
+     return false
+    }
+    // Use the normal chase route, including bridges and valid exits from town.
+    const steps=this.locked?[]:this.approach(occupied)
+    const end=steps.at(-1)||p
+    if(!canFight({...p,...end},b)){
+     this.notify('No clear route to charge.')
+     return false
+    }
+    const duration=Math.round(280+85*Math.sqrt(steps.length))
+    this.onCharge?.(steps,duration,b)
+    Object.assign(p,end)
+    // Keep the next regular swing from replacing the charge animation.
+    this.delay=Math.max(this.delay,this.clock+Math.ceil(duration/200)+1)
+   }
+   if(!canFight(p,b))return false
+   const power=this.maxHit,bonus=Math.ceil(power/2)
+   this.alert=true
+   this.strike(p,'Melee',bonus+1+Math.floor(this.random()*power),power+bonus,abilities[slot])
+  }else{
+   if(rangeDistance(p,b)>this.reach)return false
+   if(this.mode==='Bow'){
+    if(!this.launching&&this.stock.Arrows<2){
+     this.notify('Double Tap needs two arrows.')
+     return false
+    }
+    this.rangedTurn(true)
+   }else{
+    if(!this.spell||!this.cast(this.spell,true))return false
+   }
+  }
+  this.abilityReady[slot]=this.clock+75
+  return true
+ }
  equip(item){
   if(catalog[item])return this.fit(item)
   if(!this.owned.has(item)&&!this.fitted[item])return
   const old=this.weapon
+  if(weapons.includes(item)||item==='Shield'&&this.twoHands)this.opener=null
   if(Object.hasOwn(this.armor,item)){
    this.armor[item]=!this.armor[item]
    return this.notify(item+(this.armor[item]?' equipped.':' removed.'))
@@ -487,14 +566,16 @@ export class Duel {
     this.weapon=null
     if(this.action)this.action=this.mode
    }
-   this.shield=!this.shield
-   if(this.shield){
-    if(this.clock<this.shieldReady)return this.notify('Shield equipped · Barrier ready in '+Math.ceil((this.shieldReady-this.clock)/5)+'s.')
-    this.barrier=shieldPower(catalog[this.fitted.Shield])
-    this.barrierUntil=this.clock+25
-    this.shieldReady=this.clock+75
-    return this.notify('Shield raised · Barrier active for 5s.')
+   const alreadyEquipped=this.shield
+   this.shield=true
+   if(this.clock<this.shieldReady){
+    if(!alreadyEquipped)this.notify('Shield equipped · Barrier ready in '+Math.ceil((this.shieldReady-this.clock)/5)+'s.')
+    return
    }
+   this.barrier=shieldPower(catalog[this.fitted.Shield])
+   this.barrierUntil=this.clock+25
+   this.shieldReady=this.clock+75
+   return this.notify('Shield raised · Barrier active for 5s.')
   }else if(weapons.includes(item)){
    if(this.weapon===item)return
    this.weapon=item
@@ -507,7 +588,7 @@ export class Duel {
   // Locked exchanges read the equipped weapon on each turn. Keep pursuit in sync too.
   if(old!==this.weapon&&this.action)this.action=this.mode
   if(this.weapon==='Staff'&&!this.spell)return this.notify('Staff equipped. Gather runes or choose staff melee.')
-  this.notify(this.weapon==='Bow'?'Bow equipped. Arrows load automatically.':
+  this.notify(this.launching?this.weaponSpec.name+' equipped · Unlimited rockets':this.weapon==='Bow'?'Bow equipped. Arrows load automatically.':
    (this.weapon||'Unarmed')+(this.shield?' + Shield':''))
  }
  selectSpell(name){
@@ -556,7 +637,7 @@ export class Duel {
   if(this.respawn)return 'Wait for '+this.name+' to return.'
   if(this.locked)return 'Already fighting '+this.name+'.'
   if(this.mode==='Magic'&&!this.spell)return 'Choose a spell in the Spells tab first.'
-  if(this.mode==='Bow'&&!this.stock.Arrows)return 'Out of arrows.'
+  if(this.mode==='Bow'&&!this.launching&&!this.stock.Arrows)return 'Out of arrows.'
   if(this.mode==='Magic'&&this.cost(this.spell).some(([n,q])=>this.stock[n]<q))return 'Not enough runes.'
   return ''
  }
@@ -565,41 +646,53 @@ export class Duel {
   const gear=this.mode==='Magic'?this.spell:this.gearName(this.weapon)||'Unarmed'
   return 'Attack '+this.name+' · '+gear
  }
- attack(){
+ attack(occupied){
   if(this.attackBlock)return this.notify(this.attackBlock)
-  if(!this.locked)this.action=this.mode
+  this.action=this.mode
+  this.tryOpener(occupied)
   return true
  }
- rangedTurn(){
+ tryOpener(occupied){
+  if(!this.opener||!this.action||this.locked)return
+  if(this.opener!==this.weapon){this.opener=null;return}
+  // The first attack may need to walk into range before it can fire.
+  const charge=this.weapon==='Steel sword'
+  if(rangeDistance(this.player,this.rival)>(charge?chargeRange:this.reach))return
+  if(!charge&&!this.eligible())return
+  this.activateSlot(this.opener,occupied??new Set(this.enemies.filter(e=>e.hp).map(e=>key(e.x,e.z))))
+ }
+ rangedTurn(double=false){
   if(this.mode==='Magic'){
    if(this.spell&&this.clock>=this.cooldown)this.cast(this.spell)
    return
   }
-  if(this.clock<this.nextShot)return
-  if(!this.stock.Arrows){
+  if(!double&&this.clock<this.nextShot)return
+  if(!this.launching&&!this.stock.Arrows){
    this.action=null
    return this.notify('Out of arrows.')
   }
-  this.stock.Arrows--
   this.alert=true
   const mode=bowModes[this.bowMode]
   this.nextShot=this.clock+mode.ticks-(this.weaponSpec?.speed||0)
-  const hit=mode.accuracy===1||this.random()<mode.accuracy+.01*(this.level('Ranged')-1)
   const maximum=this.maxHit
-  this.strike(this.player,'Bow',hit?1+Math.floor(this.random()*maximum):0,maximum)
+  for(let shot=0;shot<(double?2:1)&&this.rival.hp;shot++){
+   if(!this.launching)this.stock.Arrows--
+   const hit=mode.accuracy===1||this.random()<mode.accuracy+.01*(this.level('Ranged')-1)
+   this.strike(this.player,'Bow',hit?1+Math.floor(this.random()*maximum):0,maximum,shot?'Double Tap':'')
+  }
  }
  cost(kind){
   return Object.entries(recipes[kind]).filter(([name])=>name!=='Air'||this.weapon!=='Staff')
  }
  reset(){
-  Object.assign(this,{locked:false,rounds:0,action:null,alert:false,root:0,weak:0,
+  Object.assign(this,{opener:null,locked:false,rounds:0,action:null,alert:false,root:0,weak:0,
    nextShot:0,cooldown:0,delay:0,escape:0,stun:0,fled:false,respawn:0})
  }
  leave(){
   if(!this.locked)return true
   if(this.rounds<3){
    const left=3-this.rounds
-   this.notify('Cannot retreat yet · '+left+' melee round'+(left===1?'':'s')+' remaining.')
+   this.notify('You can’t run away yet · '+left+' melee round'+(left===1?'':'s')+' remaining.','warning')
    return false
   }
   this.locked=false
@@ -636,26 +729,29 @@ export class Duel {
  eligible(){
   return this.player.pk&&this.canTargetFrom(this.player)&&this.rival.hp>0&&!this.respawn
  }
- cast(kind){
+ cast(kind,empowered=false){
   if(!this.eligible()||!sharedFrontier(this.player,this.rival)||rangeDistance(this.player,this.rival)>this.spellReach)return this.notify('Enable PvP and approach your opponent within '+this.spellReach+' tiles.')
-  if(this.clock<this.cooldown)return this.notify('Spell recovering.')
+  if(!empowered&&this.clock<this.cooldown)return this.notify('Spell recovering.')
   const cost=this.cost(kind)
   if(cost.some(([name,n])=>this.stock[name]<n)){
-   this.action=null
-   return this.notify('Not enough runes for '+kind+'.')
+   if(!empowered)this.action=null
+   this.notify('Not enough runes for '+kind+'.')
+   return false
   }
   for(const [name,n] of cost)this.stock[name]-=n
   this.cooldown=this.clock+8-(catalog[this.fitted.Staff]?.speed||0)
   this.alert=true
-  if(kind==='Root')this.root=this.clock+11
-  if(kind==='Weaken')this.weak=this.clock+31
-  if(kind==='Frost')this.root=this.clock+6
+  if(kind==='Root')this.root=this.clock+(empowered?21:11)
+  if(kind==='Weaken')this.weak=this.clock+(empowered?61:31)
+  if(kind==='Frost')this.root=this.clock+(empowered?11:6)
   const [minimum,maximum]=this.spellRange(kind)
   const damage=minimum===maximum?minimum:minimum+Math.floor(this.random()*(maximum-minimum+1))
-  if(kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(2,this.rival.hp))
-  this.strike(this.player,kind,damage,maximum>minimum?maximum:0)
+  if(kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(empowered?4:2,this.rival.hp))
+  const boost=n=>empowered&&maximum>minimum?Math.ceil(n*1.5):n
+  this.strike(this.player,kind,boost(damage),maximum>minimum?boost(maximum):0,empowered?'Empower':'')
+  return true
  }
- strike(from,kind,damage,maximum=0){
+ strike(from,kind,damage,maximum=0,special=''){
   let absorbed=0
   if(from!==this.player){
    const type=kind==='Melee'?'Melee':kind==='Bow'?'Range':'Magic'
@@ -667,11 +763,14 @@ export class Duel {
   }
   const to=from===this.player?this.rival:this.player
   if(from===this.player)this.train(kind,Math.min(to.hp,damage))
-  this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed)
+  this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed,special)
   to.hp=Math.max(0,to.hp-damage)
   const bonusText=damage?' · '+damage+' magic damage':''
   if(absorbed)this.notify('Barrier absorbed '+absorbed+' · '+damage+' damage taken.')
-  else this.notify(kind==='Root'?this.name+' rooted for 2 seconds'+bonusText:kind==='Weaken'&&from===this.player?this.name+' weakened for 6 seconds'+bonusText:
+  else if(kind==='Root'||kind==='Weaken'&&from===this.player){
+   const duration=kind==='Root'?2:6
+   this.notify(this.name+(kind==='Root'?' rooted':' weakened')+' for '+duration*(special?2:1)+' seconds'+bonusText)
+  }else this.notify((special?special+' · ':'')+
    (from===this.player?'You hit for ':this.name+' hits for ')+damage+'.')
   if(to.hp)return
   this.reset()
@@ -702,7 +801,8 @@ export class Duel {
    [this.style==='Defensive'?.45:.8,this.weak>this.clock?2:this.rival.role==='dragon'?12:this.rival.role==='chicken'?1:(this.rival.role==='hog'?3:5)+(this.rival.spawn?danger(this.rival.spawn):0)]
   const accuracy=playerTurn?chance+.015*(this.level('Attack')-1):chance-Math.min(.2,.012*(this.level('Defence')-1))-(this.shield?.12:0)-(this.armor.Helm?.06:0)-(this.armor.Mail?.05:0)-(this.armor.Greaves?.03:0)-(this.armor.Boots?.02:0)
   const power=playerTurn?this.maxHit:max+(this.rival.bonus||0)
-  this.strike(playerTurn?this.player:this.rival,'Melee',this.random()<accuracy?1+Math.floor(this.random()*power):0,power)
+  const damage=this.random()<accuracy?1+Math.floor(this.random()*power):0
+  this.strike(playerTurn?this.player:this.rival,'Melee',damage,power)
  }
  tick(){
   const p=this.player,b=this.rival,t=++this.clock
@@ -715,6 +815,7 @@ export class Duel {
    enemy.returns=0
    if(enemy===b)this.respawn=0
   }
+  this.tryOpener()
   if(!this.eligible()){this.alert=false;return}
   if(this.locked){
    if((!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
@@ -765,10 +866,10 @@ export class Duel {
 }
 
 export function orbit(view,keys,dt){
- const right=keys.has('ArrowRight')||keys.has('KeyE')
- const left=keys.has('ArrowLeft')||keys.has('KeyQ')
+ const right=keys.has('ArrowRight')||keys.has('KeyD')
+ const left=keys.has('ArrowLeft')||keys.has('KeyA')
  view.yaw+=(Number(right)-Number(left))*dt*.0018
- const tilt=Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'))
+ const tilt=Number(keys.has('ArrowUp')||keys.has('KeyW'))-Number(keys.has('ArrowDown')||keys.has('KeyS'))
  view.pitch=Math.max(.45,Math.min(1.38,view.pitch+tilt*dt*.0012))
 }
 
