@@ -2023,9 +2023,22 @@ function tick(){
  ui('lock').textContent=duel.locked?(duel.rounds<3?'Locked · '+duel.rounds+'/3 rounds':'Click away to retreat'):duel.stun>duel.clock?bot.name+' stunned':'Free movement'
  refresh()
 }
+// Measure only when the HUD changes size, never on every animation frame.
+if(typeof ResizeObserver!=='undefined'){
+ const combat=ui('quickCombat'),header=combat.parentElement,prayers=ui('prayers')
+ const layout=new ResizeObserver(()=>{
+  const panel=(combat.hidden?header:combat).getBoundingClientRect()
+  const overlaps=prayers.getBoundingClientRect().left<panel.right+8
+  prayers.style.setProperty('--panel-bottom',overlaps?(panel.bottom+10)+'px':'0px')
+ })
+ for(const el of [header,combat,prayers,document.documentElement])layout.observe(el)
+}
 function project(el,pos,h){
  v.copy(pos);v.y+=h;v.project(camera)
- el.style.left=(1+v.x)*50+'%';el.style.top=(1-v.y)*50+'%'
+ el.style.left=(1+v.x)*50+'%'
+ const top=(1-v.y)*50+'%'
+ if(el.id==='prayers')el.style.setProperty('--player-y',top)
+ else el.style.top=top
 }
 function fallenPose(a,now){
  const {fall,buckle,impact,fold,settle}=collapse(now-a.fallAt,a.role)

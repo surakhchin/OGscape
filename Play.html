@@ -161,7 +161,7 @@ summary{cursor:pointer}
 #currency{color:#ffe39b}
 .siteLabel{position:fixed;transform:translate(-50%,-100%);padding:3px 7px;font-size:12px;white-space:nowrap;border-radius:5px;background:#16251eed;color:#ffde8b}
 .slot{overflow-wrap:anywhere}
-#prayers{position:fixed;display:grid;gap:5px;transform:translate(calc(-100% - clamp(44px,7vw,96px)),-50%);z-index:1;pointer-events:none}
+#prayers{position:fixed;top:var(--player-y,50%);display:grid;gap:5px;transform:translate(calc(-100% - clamp(44px,7vw,96px)),-50%);z-index:1;pointer-events:none}
 #prayers button{pointer-events:auto;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;padding:5px;background:#142726;opacity:.43;transition:opacity .14s,box-shadow .14s}
 #prayers button[aria-pressed=true]{opacity:.8;border:2px solid #ffda73;background:#544324;box-shadow:0 0 7px #ffd16277}
 #prayers button:is(:hover,:focus-visible){opacity:1;box-shadow:0 0 9px #ffe3a8}
@@ -213,6 +213,7 @@ summary{cursor:pointer}
 .slot .ability:empty{background:transparent}
 #stick,#cameraZoom,#statusToggle,#quickCombat .combatToggle{display:none}
 @media (any-pointer:coarse){
+ #prayers{top:max(calc(var(--player-y,50%) + 12px),calc(var(--panel-bottom,0px) + 62px))}
  #statusToggle,#quickCombat .combatToggle{display:flex;align-items:center;justify-content:space-between;pointer-events:auto;min-height:38px;width:100%;padding:0 3px;background:transparent;border:0;color:#ffdf93}
  #statusToggle{min-width:126px;font:bold 21px Georgia}
  #statusToggle::after,#quickCombat .combatToggle::after{content:"";width:7px;height:7px;flex:none;border:solid #dfbd79;border-width:0 2px 2px 0;transform:rotate(225deg);margin:4px 5px 0 8px}
@@ -3380,9 +3381,22 @@ function tick(){
  ui('lock').textContent=duel.locked?(duel.rounds<3?'Locked · '+duel.rounds+'/3 rounds':'Click away to retreat'):duel.stun>duel.clock?bot.name+' stunned':'Free movement'
  refresh()
 }
+// Measure only when the HUD changes size, never on every animation frame.
+if(typeof ResizeObserver!=='undefined'){
+ const combat=ui('quickCombat'),header=combat.parentElement,prayers=ui('prayers')
+ const layout=new ResizeObserver(()=>{
+  const panel=(combat.hidden?header:combat).getBoundingClientRect()
+  const overlaps=prayers.getBoundingClientRect().left<panel.right+8
+  prayers.style.setProperty('--panel-bottom',overlaps?(panel.bottom+10)+'px':'0px')
+ })
+ for(const el of [header,combat,prayers,document.documentElement])layout.observe(el)
+}
 function project(el,pos,h){
  v.copy(pos);v.y+=h;v.project(camera)
- el.style.left=(1+v.x)*50+'%';el.style.top=(1-v.y)*50+'%'
+ el.style.left=(1+v.x)*50+'%'
+ const top=(1-v.y)*50+'%'
+ if(el.id==='prayers')el.style.setProperty('--player-y',top)
+ else el.style.top=top
 }
 function fallenPose(a,now){
  const {fall,buckle,impact,fold,settle}=collapse(now-a.fallAt,a.role)
