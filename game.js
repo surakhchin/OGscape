@@ -99,7 +99,7 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{clearTaps();resetTouch();keys.clear();pointer=null;pressedControl=null}
+onblur=()=>{cancelBagTouch();clearTaps();resetTouch();keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -1003,15 +1003,105 @@ function endDrag(){
  markSlot(null)
  refresh()
 }
-bagPanel.ondragstart=e=>{
- const source=e.target.closest('[draggable="true"][data-slot]')
- if(!source)return
+function beginBagDrag(source){
  pressedControl=null
  dragging=source
  ui('bagTip').hidden=true
+ source.classList.toggle('dragSource',true)
+}
+function dropItem(n,amount){
+ const pile=duel.drop(n,amount)
+ if(!pile)return
+ showLoot(pile)
+ say('Dropped '+itemName(n)+' × '+amount+'. Click the ground label to pick up.')
+ refresh()
+}
+function dropOnGround(){
+ const n=dragging.dataset.action
+ if(duel.backpackSlots()[Number(dragging.dataset.slot)]===n)dropItem(n,1)
+ endDrag()
+}
+function finishSlotDrag(target){
+ if(target&&target!==dragging){
+  duel.swapBackpack(dragging.dataset.action,Number(target.dataset.slot),target.dataset.action||null)
+ }
+ endDrag()
+}
+const worldCanvas=renderer.domElement
+worldCanvas.ondragover=e=>{
+ if(!dragging)return
+ e.preventDefault()
+ markSlot(null)
+ e.dataTransfer.dropEffect='move'
+}
+worldCanvas.ondrop=e=>{
+ if(!dragging)return
+ e.preventDefault()
+ dropOnGround()
+}
+// Wait for a hold before taking over from normal scrolling and item taps.
+let bagTouch=null
+function cancelBagTouch(){
+ if(!bagTouch)return
+ clearTimeout(bagTouch.timer)
+ bagTouch.ghost?.remove()
+ bagTouch=null
+ endDrag()
+}
+bagPanel.ontouchstart=e=>{
+ const source=e.target.closest('[draggable="true"][data-slot]')
+ if(bagTouch)return cancelBagTouch()
+ if(!source||dragging)return
+ const {identifier,clientX:x,clientY:y}=e.changedTouches[0]
+ bagTouch={identifier,x,y,timer:setTimeout(()=>{
+  if(!source.isConnected)return cancelBagTouch()
+  clearTaps()
+  beginBagDrag(source)
+  const ghost=bagTouch.ghost=document.createElement('div')
+  ghost.id='dragItem'
+  ghost.innerHTML=icon(source.dataset.action)+'<span>Move</span>'
+  document.body.append(ghost)
+  moveBagTouch(x,y)
+ },280)}
+}
+function moveBagTouch(x,y){
+ const ghost=bagTouch.ghost,hit=document.elementFromPoint(x,y)
+ const slot=hit?.closest('#panel [data-slot]')
+ markSlot(slot===dragging?null:slot)
+ ghost.style.transform='translate('+x+'px,'+y+'px)'
+ ghost.lastElementChild.textContent=hit===worldCanvas?'Drop 1':slot?'Move':'Cancel'
+}
+bagPanel.ontouchmove=e=>{
+ if(!bagTouch)return
+ const t=Array.from(e.changedTouches).find(t=>t.identifier===bagTouch.identifier)
+ if(!t)return
+ if(!bagTouch.ghost){
+  if(Math.hypot(t.clientX-bagTouch.x,t.clientY-bagTouch.y)>8)cancelBagTouch()
+  return
+ }
+ if(e.cancelable)e.preventDefault()
+ moveBagTouch(t.clientX,t.clientY)
+}
+bagPanel.ontouchend=e=>{
+ if(!bagTouch)return
+ const t=Array.from(e.changedTouches).find(t=>t.identifier===bagTouch.identifier)
+ if(!t)return
+ if(bagTouch.ghost&&dragging){
+  e.preventDefault()
+  const hit=document.elementFromPoint(t.clientX,t.clientY)
+  if(hit===worldCanvas)dropOnGround()
+  else finishSlotDrag(hit?.closest('#panel [data-slot]'))
+ }
+ cancelBagTouch()
+}
+bagPanel.ontouchcancel=cancelBagTouch
+bagPanel.ondragstart=e=>{
+ if(bagTouch)return e.preventDefault()
+ const source=e.target.closest('[draggable="true"][data-slot]')
+ if(!source)return
+ beginBagDrag(source)
  e.dataTransfer.effectAllowed='move'
  e.dataTransfer.setData('text/plain',source.dataset.action)
- source.classList.toggle('dragSource',true)
 }
 bagPanel.ondragover=e=>{
  if(!dragging)return
@@ -1027,11 +1117,7 @@ bagPanel.ondragleave=e=>{
 bagPanel.ondrop=e=>{
  if(!dragging)return
  e.preventDefault()
- const target=e.target.closest('[data-slot]')
- if(target&&target!==dragging){
-  duel.swapBackpack(dragging.dataset.action,Number(target.dataset.slot),target.dataset.action||null)
- }
- endDrag()
+ finishSlotDrag(e.target.closest('[data-slot]'))
 }
 bagPanel.ondragend=endDrag
 function showBarrier(){
@@ -1247,6 +1333,7 @@ function showLoot(pile){
  el.title='Pick up '+contents(pile)
 }
 ui('panel').oncontextmenu=e=>{
+ if(bagTouch)return e.preventDefault()
  const button=e.target.closest('button[data-action]')
  if(!button||tab!=='Items')return
  e.preventDefault()
@@ -1277,11 +1364,7 @@ ui('panel').oncontextmenu=e=>{
  ui('inspect').onclick=()=>{itemMenu.hidden=true;inspectItem(n)}
  function drop(amount){
   itemMenu.hidden=true
-  const pile=duel.drop(n,amount)
-  if(!pile)return
-  showLoot(pile)
-  say('Dropped '+itemName(n)+' × '+amount+'. Click the ground label to pick up.')
-  refresh()
+  dropItem(n,amount)
  }
  ui('dropOne').onclick=()=>drop(1)
  ui('dropAll').onclick=()=>drop(duel.count(n))

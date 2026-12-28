@@ -186,7 +186,9 @@ summary{cursor:pointer}
  body:has(#retreat:not(:empty)) aside{bottom:138px}
  body:has(#chatLine:not([hidden])) aside{bottom:172px}
 }
-.slot[draggable]{cursor:grab;user-select:none}
+.slot[draggable]{cursor:grab;user-select:none;-webkit-touch-callout:none}
+#dragItem{position:fixed;top:-82px;left:-32px;width:64px;z-index:50;pointer-events:none;text-align:center;background:#142322ed;border:1px solid #ffdf93;color:#ffdf93;border-radius:9px;padding:4px 0;font-size:13px}
+#dragItem svg{display:block;width:36px;margin:auto}
 .slot.dragSource{opacity:.48}
 .slot.dropTarget{border-color:#ffe084;background:#52502e;box-shadow:inset 0 0 0 1px #ffe084}
 #life:after{content:"";position:absolute;inset:0 auto 0 var(--hp);width:var(--barrier);background:white;transition:left .15s,width .15s;z-index:-1}
