@@ -1,6 +1,41 @@
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
 import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange} from './world.js'
 const ui=id=>document.getElementById(id)
+// A steering finger stays down while a separate finger taps the HUD.
+// Track only that tap, ignoring motion and release of the steering finger.
+let tapStart=null,lastTap=null
+function clearTaps(){tapStart=lastTap=null}
+document.addEventListener('touchstart',e=>{
+ if(e.target.closest('#stick'))return
+ const touches=Array.from(e.touches).filter(t=>!t.target.closest('#stick'))
+ if(touches.length!==1||e.target.closest('input,textarea,select,[contenteditable]'))return clearTaps()
+ const t=touches[0]
+ tapStart={id:t.identifier,x:t.clientX,y:t.clientY,time:e.timeStamp,withStick:e.touches.length>1}
+},{capture:true,passive:true})
+function tapTouch(e){
+ return tapStart&&Array.from(e.changedTouches).find(t=>t.identifier===tapStart.id)
+}
+document.addEventListener('touchmove',e=>{
+ const t=tapTouch(e)
+ if(t&&Math.hypot(t.clientX-tapStart.x,t.clientY-tapStart.y)>8)clearTaps()
+},{capture:true,passive:true})
+document.addEventListener('touchcancel',e=>{if(tapTouch(e))clearTaps()},true)
+document.addEventListener('touchend',e=>{
+ const t=tapTouch(e)
+ if(!t)return
+ const {clientX,clientY}=t
+ const start=tapStart
+ tapStart=null
+ if(e.timeStamp-start.time>350||Math.hypot(clientX-start.x,clientY-start.y)>8)return clearTaps()
+ const repeat=lastTap&&e.timeStamp-lastTap.time<400&&Math.hypot(clientX-lastTap.x,clientY-lastTap.y)<48
+ lastTap={x:clientX,y:clientY,time:e.timeStamp}
+ // Secondary touches may never generate a browser click. Supply exactly one.
+ if((!repeat&&!start.withStick)||!e.cancelable||e.defaultPrevented)return
+ e.preventDefault()
+ // The world and stick already act on pointer events.
+ if(!e.target.isConnected||e.target.closest('canvas,#stick,button:disabled'))return
+ e.target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX,clientY,view:window}))
+},{capture:true,passive:false})
 function say(message,tone){
  const log=ui('log')
  const line=document.createElement('div')
@@ -64,7 +99,7 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{resetTouch();keys.clear();pointer=null;pressedControl=null}
+onblur=()=>{clearTaps();resetTouch();keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -1023,7 +1058,8 @@ function refresh(){
  previous=state
  updateKit()
  for(const b of tabs)b.classList.toggle('active',tab===b.textContent)
- ui('itemTools').hidden=tab!=='Items'
+ ui('itemTools').hidden=!tab
+ ui('itemTools').classList.toggle('hideOnly',tab!=='Items')
  for(const [id,title] of Object.entries(pockets)){
   ui(id).setAttribute('aria-pressed',String(viewItem===id))
   ui(id).title=viewItem===id?'Show backpack':title
@@ -1740,7 +1776,8 @@ function steerPlayer(){
   steer.warned=duel.rounds
   return
  }
- stop()
+ // Manual steering owns the path, while attacks still run on the combat clock.
+ afterDoor=null;marker.visible=false;path=[];interactionTarget=null
  // Distribute cardinal steps in proportion to the camera-relative direction.
  const angle=steer.angle-view.yaw,x=Math.cos(angle),z=Math.sin(angle)
  steer.error+=Math.abs(x)/(Math.abs(x)+Math.abs(z))
@@ -1795,7 +1832,7 @@ duel.onCharge=(steps,duration,target)=>{
 function tick(){
  steerPlayer()
  if(!duel.locked){
-  if(duel.action){
+  if(duel.action&&!steer?.active){
    path=duel.approach(occupiedTiles())
   }
   if(path.length){

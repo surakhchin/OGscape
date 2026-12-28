@@ -60,7 +60,9 @@ h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
 #preview{position:fixed;top:67px;right:16px;max-width:min(290px,42vw);padding:9px 12px;pointer-events:none;z-index:2;border-radius:5px;box-shadow:0 3px 12px #0005}
 #preview,.enemyTag.selected{background:#302718;color:#ffe39a;border:1px solid #ffda6b}
 #itemTools{display:flex;align-items:center;gap:5px;height:58px;box-sizing:border-box;padding:6px 10px;background:#192f2b;border-top:1px solid #685e43}
-#itemTools[hidden]{display:none}
+#itemTools[hidden],#itemTools.hideOnly button:not(#hideBag){display:none}
+#itemTools.hideOnly{height:46px;padding:3px 10px}
+#itemTools.hideOnly #hideBag{height:38px}
 #itemTools #hideBag{flex:1;height:42px;min-width:48px;font-size:14px;color:#ffe195;border-color:#b79a5f}
 #itemTools button{display:grid;place-items:center;width:36px;height:36px;padding:6px;color:#c7bd9f;border-color:#786d50}
 #itemTools button[aria-pressed=true]{color:#ffe195;border-color:#f3c969;background:#554328;box-shadow:0 0 8px #d3943844}
@@ -208,11 +210,15 @@ summary{cursor:pointer}
  #quickCombat .combatToggle[aria-expanded=true] small{display:none}
 }
 @media (any-pointer:coarse){
+ #chatLine,#message{font-size:16px}
+ button,summary{user-select:none;-webkit-user-select:none}
  #mini,#stick{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  #mini svg,#stick span{pointer-events:none}
- #cameraZoom{display:flex;justify-content:center;gap:6px;margin-top:5px}
- #cameraZoom button{width:42px;height:42px;padding:0;background:#142322ce;color:#ffe09b;font:bold 24px Georgia;border-radius:12px}
- #cameraZoom button:active{background:#745b32}
+ #cameraZoom{display:flex;justify-content:center;gap:2px;margin-top:1px}
+ /* Keep a full thumb target around each smaller glass disc. */
+ #cameraZoom button{position:relative;isolation:isolate;width:44px;height:44px;padding:0;border:0;background:transparent;color:white;font:500 22px/1 system-ui;text-shadow:0 1px 3px #0b252b}
+ #cameraZoom button::before{content:"";position:absolute;inset:5px;z-index:-1;border-radius:50%;border:1px solid #ffffff85;background:radial-gradient(ellipse at 32% 8%,#ffffff66,transparent 52%),linear-gradient(#ffffff1a,#132a3459);-webkit-backdrop-filter:blur(7px) saturate(155%);backdrop-filter:blur(7px) saturate(155%);box-shadow:inset 0 1px 1px #ffffffad,inset 0 -2px 3px #ffffff38,0 2px 5px #10232140}
+ #cameraZoom button:active::before{transform:scale(.91);background-color:#ffffff40}
  #stick{display:grid;place-items:center;position:fixed;z-index:2;left:max(8px,env(safe-area-inset-left));bottom:124px;width:clamp(72px,20vw,106px);aspect-ratio:1;box-sizing:border-box;border:2px solid #ffebb68c;border-radius:50%;background:radial-gradient(#14232221,#14232260);box-shadow:0 2px 7px #0004,inset 0 0 10px #0003}
  #stick span{width:44%;aspect-ratio:1;border-radius:50%;background:#ffebad70;border:1px solid #fff3c7bd;box-shadow:0 2px 6px #0005}
  #stick:active span{background:#ffdf8abf}
@@ -247,7 +253,7 @@ summary{cursor:pointer}
 <button id="pk">Disable PvP</button>
 <aside><nav aria-label="Character"><button>Items</button><button>Combat</button><button>Spells</button></nav>
 <div id="panel"></div>
-<div id="itemTools"><button id="hideBag" aria-controls="panel" title="Minimize backpack">Hide</button>
+<div id="itemTools"><button id="hideBag" aria-controls="panel" title="Minimize panel">Hide</button>
 <button id="skills" aria-label="Toggle stats" title="Stats" aria-pressed="false" aria-controls="panel"><svg viewBox="0 0 24 24"><path d="M2 21V13H7V21ZM10 21V8H15V21ZM18 21V3H23V21Z"/></svg></button>
 <button id="outfit" aria-label="Toggle equipment" title="Equipment" aria-pressed="false" aria-controls="panel">
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="3.2"/><path d="M7 8Q12 6.7 17 8L21 15L18.6 16.4L15.4 11.8L16.7 23H13L12 16L11 23H7.3L8.6 11.8L5.4 16.4L3 15Z"/></svg>
@@ -1263,6 +1269,41 @@ function dashPoint(points,progress){
  return {x:axis('x'),z:axis('z')}
 }
 const ui=id=>document.getElementById(id)
+// A steering finger stays down while a separate finger taps the HUD.
+// Track only that tap, ignoring motion and release of the steering finger.
+let tapStart=null,lastTap=null
+function clearTaps(){tapStart=lastTap=null}
+document.addEventListener('touchstart',e=>{
+ if(e.target.closest('#stick'))return
+ const touches=Array.from(e.touches).filter(t=>!t.target.closest('#stick'))
+ if(touches.length!==1||e.target.closest('input,textarea,select,[contenteditable]'))return clearTaps()
+ const t=touches[0]
+ tapStart={id:t.identifier,x:t.clientX,y:t.clientY,time:e.timeStamp,withStick:e.touches.length>1}
+},{capture:true,passive:true})
+function tapTouch(e){
+ return tapStart&&Array.from(e.changedTouches).find(t=>t.identifier===tapStart.id)
+}
+document.addEventListener('touchmove',e=>{
+ const t=tapTouch(e)
+ if(t&&Math.hypot(t.clientX-tapStart.x,t.clientY-tapStart.y)>8)clearTaps()
+},{capture:true,passive:true})
+document.addEventListener('touchcancel',e=>{if(tapTouch(e))clearTaps()},true)
+document.addEventListener('touchend',e=>{
+ const t=tapTouch(e)
+ if(!t)return
+ const {clientX,clientY}=t
+ const start=tapStart
+ tapStart=null
+ if(e.timeStamp-start.time>350||Math.hypot(clientX-start.x,clientY-start.y)>8)return clearTaps()
+ const repeat=lastTap&&e.timeStamp-lastTap.time<400&&Math.hypot(clientX-lastTap.x,clientY-lastTap.y)<48
+ lastTap={x:clientX,y:clientY,time:e.timeStamp}
+ // Secondary touches may never generate a browser click. Supply exactly one.
+ if((!repeat&&!start.withStick)||!e.cancelable||e.defaultPrevented)return
+ e.preventDefault()
+ // The world and stick already act on pointer events.
+ if(!e.target.isConnected||e.target.closest('canvas,#stick,button:disabled'))return
+ e.target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX,clientY,view:window}))
+},{capture:true,passive:false})
 function say(message,tone){
  const log=ui('log')
  const line=document.createElement('div')
@@ -1326,7 +1367,7 @@ onkeydown=e=>{
  keys.add(e.code)
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{resetTouch();keys.clear();pointer=null;pressedControl=null}
+onblur=()=>{clearTaps();resetTouch();keys.clear();pointer=null;pressedControl=null}
 function resize(){
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
@@ -2285,7 +2326,8 @@ function refresh(){
  previous=state
  updateKit()
  for(const b of tabs)b.classList.toggle('active',tab===b.textContent)
- ui('itemTools').hidden=tab!=='Items'
+ ui('itemTools').hidden=!tab
+ ui('itemTools').classList.toggle('hideOnly',tab!=='Items')
  for(const [id,title] of Object.entries(pockets)){
   ui(id).setAttribute('aria-pressed',String(viewItem===id))
   ui(id).title=viewItem===id?'Show backpack':title
@@ -3002,7 +3044,8 @@ function steerPlayer(){
   steer.warned=duel.rounds
   return
  }
- stop()
+ // Manual steering owns the path, while attacks still run on the combat clock.
+ afterDoor=null;marker.visible=false;path=[];interactionTarget=null
  // Distribute cardinal steps in proportion to the camera-relative direction.
  const angle=steer.angle-view.yaw,x=Math.cos(angle),z=Math.sin(angle)
  steer.error+=Math.abs(x)/(Math.abs(x)+Math.abs(z))
@@ -3057,7 +3100,7 @@ duel.onCharge=(steps,duration,target)=>{
 function tick(){
  steerPlayer()
  if(!duel.locked){
-  if(duel.action){
+  if(duel.action&&!steer?.active){
    path=duel.approach(occupiedTiles())
   }
   if(path.length){
