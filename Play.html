@@ -3,6 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OGscape · Alderford</title>
 <style>
+/* Keep rapid taps separate, including inside scrollable menus. */
+*{touch-action:manipulation}
 body{margin:0;background:#152423;color:#ffefd0;font:15px Georgia;overflow:hidden}
 canvas{display:block;cursor:crosshair;touch-action:none}
 header,footer,.enemyTag{position:fixed;background:#142323ed;border:1px solid #b49960;border-radius:5px;box-shadow:0 3px 12px #0004;padding:12px 16px;pointer-events:none}
