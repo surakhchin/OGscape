@@ -1,0 +1,935 @@
+import assert from 'node:assert/strict'
+import {blocked,route,canFight,open} from './world.js'
+const p={x:-6,z:7,pk:true},r={x:6,z:7,hp:10}
+blocked.add('-4,7')
+const path=route(p,r,1)
+assert(path.every(({x,z})=>open(x,z)))
+assert(path.some(({x})=>x===0))
+assert(!canFight(p,r))
+assert(canFight({...p,...path.at(-1)},r))
+assert(!canFight({x:5,z:7,pk:false},r))
+assert(!canFight({x:-1,z:0,pk:true},{x:0,z:0,hp:1}))
+assert.equal(route(p,{x:0,z:7}),null)
+
+import {Duel,catalog,prices} from './world.js'
+function setup(rng=()=>.99){
+ const player={x:4,z:0,hp:15,pk:true},bot={x:5,z:0,hp:20}
+ const d=new Duel(player,bot,()=>{},()=>{},rng)
+ return d
+}
+for(const first of ['Melee',null]){
+ const d=setup()
+ d.action=first;d.alert=true
+ for(let i=0;i<15;i++){
+  d.tick()
+  assert(d.locked)
+  assert(!d.leave())
+  d.eat()
+  assert.equal(d.food,3)
+ }
+ d.tick()
+ assert.equal(d.rounds,3)
+ assert(d.leave())
+ d.eat()
+ assert.equal(d.player.hp,20)
+ for(let i=0;i<9;i++)d.tick()
+ assert(!d.locked)
+ d.tick()
+ assert(d.locked)
+ assert.equal(d.rounds,0)
+}
+const bow=setup()
+bow.equip('Bow')
+bow.action='Bow';bow.rival.x=10
+bow.tick()
+assert(!bow.locked&&bow.rival.hp<20)
+bow.cast('Root')
+const x=bow.rival.x
+for(let i=0;i<10;i++)bow.tick()
+assert.equal(bow.rival.x,x)
+for(let i=0;i<6;i++)bow.tick()
+assert(bow.locked)
+bow.cast('Bolt')
+assert(bow.rival.hp<10)
+const death=setup(()=>0)
+death.action='Melee'
+death.player.hp=1
+for(let i=0;i<4;i++)death.tick()
+assert.equal(death.player.x,-5)
+assert.equal(death.food,1)
+const flee=setup()
+flee.action='Melee'
+flee.rival.hp=8
+for(let i=0;i<19;i++)flee.tick()
+assert(flee.escape&&!flee.locked)
+
+const inventory=setup()
+assert(!inventory.owned.has('Iron sword'))
+inventory.equip('Shield')
+assert(inventory.shield)
+inventory.equip('Steel sword')
+assert(inventory.shield)
+assert.equal(inventory.weapon,'Steel sword')
+inventory.equip('Bow')
+assert(!inventory.shield)
+inventory.equip('Shield')
+assert.equal(inventory.weapon,null)
+assert(inventory.shield)
+inventory.equip('Staff')
+inventory.stock.Air=0
+inventory.cast('Bolt')
+assert.equal(inventory.stock.Fire,999)
+inventory.cast('Bolt')
+assert.equal(inventory.stock.Fire,999)
+inventory.unfit('Staff')
+inventory.clock=16
+inventory.cast('Root')
+assert.equal(inventory.stock.Earth,1000)
+inventory.stock.Air=1
+inventory.cast('Root')
+assert.equal(inventory.stock.Earth,998)
+assert.equal(inventory.stock.Air,0)
+inventory.tick()
+assert(inventory.locked)
+inventory.equip('Bow')
+assert.equal(inventory.weapon,'Bow')
+const shots=setup()
+shots.equip('Bow')
+shots.rival.x=10
+shots.action='Bow'
+shots.stock.Arrows=1
+shots.tick()
+assert.equal(shots.stock.Arrows,0)
+const hp=shots.rival.hp
+shots.rival.x=10
+shots.root=30
+for(let i=0;i<7;i++)shots.tick()
+assert.equal(shots.stock.Arrows,0)
+assert.equal(shots.rival.hp,hp)
+
+const archer=setup(()=>0)
+archer.equip('Bow')
+const attacks=[]
+archer.animate=(from,to,kind)=>{if(from===archer.player)attacks.push(kind)}
+archer.alert=true
+for(let i=0;i<15;i++){archer.tick();assert(!archer.leave())}
+archer.tick()
+assert.deepEqual(attacks,['Bow','Bow','Bow'])
+assert.equal(archer.stock.Arrows,997)
+assert(archer.leave())
+assert.equal(archer.weapon,'Bow')
+
+const caster=setup(()=>0)
+caster.equip('Staff')
+caster.rival.x=10
+assert.equal(caster.spell,'Bolt')
+assert.equal(caster.stock.Fire,1000)
+assert(caster.attack())
+caster.tick()
+assert.equal(caster.stock.Fire,999)
+assert.equal(caster.rival.hp,18)
+caster.selectSpell('Weaken')
+for(let i=0;i<23;i++)caster.tick()
+assert(caster.locked)
+assert(caster.weak>caster.clock)
+assert.equal(caster.stock.Water,996)
+assert.equal(caster.stock.Air,1000)
+assert.equal(caster.spell,'Weaken')
+
+const swap=setup(()=>0)
+const turns=[]
+swap.animate=(from,to,kind)=>{if(from===swap.player)turns.push(kind)}
+swap.equip('Bow')
+swap.alert=true
+for(let i=0;i<4;i++)swap.tick()
+assert.equal(swap.rounds,1)
+const due=swap.delay
+swap.equip('Steel sword')
+swap.equip('Shield')
+assert.equal(swap.delay,due)
+assert.equal(swap.rounds,1)
+assert(!swap.leave())
+for(let i=0;i<6;i++)swap.tick()
+swap.selectSpell('Bolt')
+swap.equip('Staff')
+assert(!swap.leave())
+for(let i=0;i<6;i++)swap.tick()
+assert.deepEqual(turns,['Bow','Melee','Bolt'])
+assert.equal(swap.stock.Arrows,999)
+assert.equal(swap.stock.Fire,999)
+assert(swap.leave())
+
+for(const item of ['Bow','Staff']){
+ const long=setup(()=>0)
+ long.rival.x=long.player.x+(item==='Bow'?22:24)+1
+ long.selectSpell('Bolt')
+ long.equip(item)
+ assert(long.attack())
+ long.tick()
+ assert.equal(long.rival.hp,20)
+ long.player.x++
+ long.tick()
+ assert(long.rival.hp<20)
+ long.equip('Steel sword')
+ assert.equal(long.action,'Melee')
+}
+
+for(const [name,damage] of [['Frost',1],['Ember',4],['Drain',2]]){
+ const mage=setup(()=>0)
+ mage.equip('Staff')
+ mage.selectSpell(name)
+ mage.rival.x=13
+ mage.rival.z=12
+ assert(mage.attack())
+ mage.tick()
+ assert.equal(mage.rival.hp,20-damage)
+ assert.equal(mage.player.hp,name==='Drain'?17:15)
+ if(name==='Frost')assert(mage.root>mage.clock)
+}
+const scout=setup()
+scout.equip('Cloak')
+scout.equip('Helm')
+scout.equip('Bow')
+scout.attack()
+scout.tick()
+assert.equal(scout.rival.hp,15)
+assert(scout.armor.Helm)
+scout.equip('Helm')
+assert(!scout.armor.Helm)
+
+import {orbit} from './world.js'
+const cameraView={yaw:0,pitch:.68}
+orbit(cameraView,new Set(['ArrowRight','ArrowUp']),100)
+assert(cameraView.yaw>0&&cameraView.pitch>.68)
+orbit(cameraView,new Set(['ArrowLeft','ArrowDown']),100)
+assert.equal(cameraView.yaw,0)
+assert.equal(cameraView.pitch,.68)
+orbit(cameraView,new Set(['ArrowUp']),5000)
+assert.equal(cameraView.pitch,1.38)
+orbit(cameraView,new Set(['ArrowDown']),5000)
+assert.equal(cameraView.pitch,.45)
+const previewDuel=setup()
+previewDuel.equip('Bow')
+assert.equal(previewDuel.attackPreview,'Attack Rowan · Bow')
+previewDuel.stock.Arrows=0
+assert.match(previewDuel.attackPreview,/Out of arrows/)
+assert(!previewDuel.attack())
+previewDuel.equip('Staff')
+previewDuel.selectSpell('Frost')
+assert.equal(previewDuel.attackPreview,'Attack Rowan · Frost')
+previewDuel.stock.Water=0
+assert.match(previewDuel.attackPreview,/Not enough runes/)
+assert(!previewDuel.attack())
+
+import {blockHouse,key} from './world.js'
+for(const [x,z] of [[-9,-4],[-16,-4],[-18,5]]){
+ blockHouse(x,z)
+ const door={x,z:z+2},outside={x:-5,z:0},inside={x,z}
+ assert(route(outside,door,1))
+ assert.equal(route(outside,inside),null)
+ blocked.delete(key(door.x,door.z))
+ assert(route(outside,inside).some(p=>distanceToDoor(p)))
+ function distanceToDoor(p){return p.x===door.x&&p.z===door.z}
+ assert(route(inside,outside))
+ blocked.add(key(door.x,door.z))
+}
+const autoSwap=setup(()=>0)
+autoSwap.attack()
+autoSwap.tick()
+autoSwap.equip('Bow')
+const before=autoSwap.rival.hp
+for(let i=0;i<6;i++)autoSwap.tick()
+assert(autoSwap.rival.hp<before)
+assert.equal(autoSwap.stock.Arrows,999)
+assert(autoSwap.locked)
+const chase=setup(()=>0)
+chase.rival.x=12
+chase.attack()
+chase.equip('Bow')
+assert.equal(chase.action,'Bow')
+chase.tick()
+assert.equal(chase.stock.Arrows,999)
+chase.equip('Staff')
+chase.tick()
+assert.equal(chase.stock.Fire,999)
+chase.action=null
+chase.equip('Steel sword')
+assert.equal(chase.action,null)
+for(const [name,ticks,reach] of [['Accurate',6,22],['Rapid fire',4,22],['Long range',9,40]]){
+ const d=setup(()=>0)
+ d.equip('Bow')
+ d.bowMode=name
+ d.rival.x=d.player.x+reach
+ d.attack()
+ d.tick()
+ assert.equal(d.stock.Arrows,999)
+ for(let i=1;i<ticks;i++)d.tick()
+ assert.equal(d.stock.Arrows,999)
+ d.tick()
+ assert.equal(d.stock.Arrows,998)
+}
+const staff=setup(()=>0)
+staff.equip('Staff')
+staff.selectSpell('Bolt')
+staff.setStaff(true)
+assert.equal(staff.mode,'Melee')
+staff.attack()
+staff.tick()
+assert.equal(staff.stock.Fire,1000)
+staff.selectSpell('Frost')
+assert.equal(staff.mode,'Magic')
+for(let i=0;i<6;i++)staff.tick()
+assert.equal(staff.stock.Water,998)
+staff.selectSpell('Ember')
+for(let i=0;i<8;i++)staff.tick()
+assert.equal(staff.stock.Fire,997)
+
+assert.deepEqual(setup().stock,{Arrows:1000,Air:1000,Fire:1000,Earth:1000,Water:1000})
+
+import {clips,motion} from './motion.js'
+import {recipes,bowModes} from './world.js'
+const expectedClips=['Controlled','Aggressive','Accurate','Defensive'].map(name=>'Melee:'+name)
+expectedClips.push('Fist:Jab','Fist:Hook','Fist:Uppercut',...Object.keys(bowModes).map(name=>'Bow:'+name),...Object.keys(recipes))
+const signatures=new Set()
+for(const clip of expectedClips){
+ const [duration,release]=clips[clip]
+ assert(release>0&&release<duration)
+ const samples=[]
+ for(let frame=0;frame<=60;frame++){
+  const pose=Object.values(motion(clip,duration*frame/60))
+  assert(pose.every(Number.isFinite),clip)
+  if(frame===0||frame===60)assert(pose.every(n=>Math.abs(n)<1e-8),clip+' must return to idle')
+  samples.push(pose.map(n=>n.toFixed(2)))
+ }
+ signatures.add(JSON.stringify(samples))
+}
+assert.equal(signatures.size,expectedClips.length)
+
+const loot=setup()
+loot.equip('Steel sword')
+const pile=loot.drop('Steel sword')
+assert.equal(loot.weapon,null)
+loot.equip('Steel sword')
+assert.equal(loot.weapon,null)
+assert(!loot.drop('Steel sword'))
+loot.equip('Helm')
+assert.equal(loot.drop('Helm'),pile)
+assert(!loot.armor.Helm)
+assert.equal(loot.drop('Fire',1000),pile)
+loot.equip('Staff')
+assert.equal(loot.spell,'Root')
+assert(!loot.drop('Fire'))
+assert(!loot.drop('Water',-1))
+loot.drop('Apple')
+loot.drop('Apple')
+loot.drop('Arrows',1000)
+assert.equal(loot.food,1)
+assert.equal(loot.stock.Arrows,0)
+loot.player.x+=4
+assert(!loot.collect(pile))
+loot.player.x-=3
+assert(loot.collect(pile))
+assert(!loot.collect(pile))
+assert.equal(loot.stock.Arrows,1000)
+assert.equal(loot.stock.Fire,1000)
+assert.equal(loot.food,3)
+assert.equal(loot.ground.size,0)
+loot.equip('Steel sword')
+assert.equal(loot.weapon,'Steel sword')
+loot.equip('Staff')
+assert.equal(loot.spell,'Root')
+const empty=setup()
+for(const rune of ['Water','Earth','Fire'])empty.drop(rune,1000)
+empty.equip('Staff')
+assert.equal(empty.spell,null)
+assert(!empty.attack())
+
+import {pinned,pocketFor} from './world.js'
+const bag=setup()
+assert.deepEqual(bag.itemsIn('').slice(0,4),['Steel sword','Shield','Bow','Staff'])
+for(const [n,pocket] of Object.entries(pocketFor)){
+ const count=bag.count(n)
+ assert(bag.itemsIn(pocket).includes(n))
+ bag.moveStack(n)
+ assert(!bag.itemsIn(pocket).includes(n))
+ assert(bag.itemsIn('').includes(n))
+ assert.equal(bag.count(n),count)
+}
+assert.equal(bag.itemsIn('').length,15)
+for(const n of Object.keys(pocketFor))assert.equal(bag.moveStack(n),pocketFor[n])
+bag.eat()
+assert.equal(bag.food,2)
+bag.equip('Steel sword')
+bag.equip('Shield')
+assert(bag.shield)
+assert.deepEqual(bag.itemsIn('').slice(0,4),pinned)
+bag.equip('Bow')
+assert(!bag.shield)
+bag.equip('Bow')
+assert.equal(bag.weapon,'Bow')
+for(const item of ['Steel sword','Staff']){
+ bag.equip(item)
+ assert.equal(bag.weapon,item)
+ bag.equip(item)
+ assert.equal(bag.weapon,item)
+ bag.unfit(item)
+ assert.equal(bag.weapon,null)
+}
+bag.drop('Shield')
+assert.deepEqual(bag.itemsIn('').slice(0,4),pinned)
+assert.equal(bag.count('Shield'),0)
+
+import {region,safe,spawns,rewards} from './world.js'
+const residents=spawns.map(([name,role,x,z,hp])=>({name,role,x,z,hp,spawn:{x,z,hp}}))
+const town={x:-5,z:0,hp:20,pk:true}
+const adventure=new Duel(town,residents[0],()=>{},()=>{},()=>0)
+adventure.enemies=residents
+assert.equal(new Set(residents.map(region)).size,10)
+for(const enemy of residents){
+ const steps=route(town,enemy,1)
+ assert(steps&&steps.every(p=>open(p.x,p.z)))
+ assert(!safe(enemy))
+ assert(adventure.target(enemy))
+ assert(!adventure.eligible())
+ Object.assign(town,steps.at(-1))
+ assert(adventure.eligible())
+ adventure.strike(town,'Melee',enemy.hp)
+ const loot=adventure.ground.get(key(enemy.x,enemy.z))
+ assert.deepEqual(Object.fromEntries([...loot.items].filter(([n])=>!catalog[n])),rewards[enemy.role])
+ const equipment=[...loot.items.keys()].filter(n=>catalog[n])
+ if(enemy.role==='dragon')assert(catalog[equipment[0]].rank>=6)
+ else assert.equal(equipment.length,['chicken','hog'].includes(enemy.role)?0:1)
+ assert(adventure.collect(loot))
+ assert(!adventure.trade('sell','Apple'))
+ Object.assign(town,{x:-5,z:0})
+}
+for(let i=0;i<30;i++)adventure.tick()
+assert(residents.every(e=>e.hp===e.spawn.hp))
+assert.equal(adventure.goods.Coins,376)
+assert.equal(adventure.food,48)
+assert(adventure.trade('sell','Hide',5))
+assert.equal(adventure.goods.Coins,426)
+assert(!adventure.trade('sell','Hide'))
+assert(adventure.trade('store','Coins',426))
+assert.equal(adventure.goods.Coins,0)
+assert(adventure.trade('withdraw','Coins',426))
+assert(adventure.trade('store','Staff'))
+assert(!adventure.owned.has('Staff'))
+assert(adventure.trade('withdraw','Staff'))
+assert(adventure.owned.has('Staff'))
+assert(!adventure.trade('withdraw','Staff'))
+
+import {lands,crossings} from './world.js'
+assert.equal(lands.length,13)
+assert.equal(crossings.length,3)
+for(const land of lands){
+ assert.equal(region(land),land.name)
+ assert.equal(safe(land),land.sanctuary)
+ for(const other of lands){
+  const trip=route(land,other)
+  assert(trip&&trip.every(p=>open(p.x,p.z)),land.name+' to '+other.name)
+ }
+}
+for(const {x,z,vertical} of crossings){
+ for(let n=-1;n<=1;n++)assert(open(x+(vertical?0:n),z+(vertical?n:0)))
+ assert(!open(x+(vertical?2:0),z+(vertical?0:2)))
+}
+
+import {threshold,skillLevel,sharedFrontier,buyPrices} from './world.js'
+const fresh=setup(()=>0)
+fresh.starterKit()
+assert.equal(fresh.food,100)
+assert.equal(fresh.weapon,'Steel sword')
+assert(fresh.shield&&Object.values(fresh.armor).every(Boolean))
+assert.equal(fresh.owned.size,9)
+assert(!fresh.trade('buy','Apple'))
+fresh.player.x=-5
+assert.equal(fresh.goods.Coins,1000000)
+fresh.goods.Coins=0
+assert(!fresh.trade('buy','Apple'))
+fresh.goods.Coins=40
+assert(!fresh.trade('buy','Coins'))
+assert(!fresh.trade('buy','Apple',-1))
+assert(fresh.trade('buy','Apple',10))
+assert.equal(fresh.food,110)
+assert.equal(fresh.goods.Coins,0)
+for(const [item,price] of Object.entries(buyPrices)){
+ const initial=fresh.count(item)
+ fresh.goods.Coins=price
+ assert(fresh.trade('buy',item))
+ assert.equal(fresh.count(item),initial+1)
+ assert.equal(fresh.goods.Coins,0)
+}
+for(let level=1;level<=99;level++){
+ assert.equal(skillLevel(threshold(level)),level)
+ if(level>1)assert.equal(skillLevel(threshold(level)-1),level-1)
+}
+fresh.player.x=4
+fresh.rival.hp=100
+fresh.strike(fresh.player,'Melee',4)
+for(const skill of ['Attack','Strength','Defence','Hitpoints'])assert.equal(fresh.xp[skill],threshold(10)+4)
+for(const [style,skill] of [['Aggressive','Strength'],['Accurate','Attack'],['Defensive','Defence']]){
+ fresh.style=style
+ fresh.strike(fresh.player,'Melee',3)
+ assert.equal(fresh.xp[skill],threshold(10)+13)
+}
+fresh.equip('Bow')
+fresh.rangedTurn()
+assert.equal(fresh.xp.Ranged,threshold(10)+3)
+fresh.equip('Staff')
+fresh.cast('Root')
+assert.equal(fresh.xp.Magic,threshold(10)+6+3*fresh.weaponSpec.onHit)
+fresh.train('Bolt',12)
+assert.equal(fresh.level('Magic'),10)
+fresh.reset()
+assert.equal(fresh.level('Magic'),10)
+assert(sharedFrontier({x:23,z:0},{x:31,z:0}))
+assert(!sharedFrontier({x:-27,z:0},{x:-22,z:0}))
+assert(open(-26,7)&&open(-8,20))
+
+for(const [x,z,tx,tz] of [[-5,0,5,0],[-2,8,5,0],[-20,-30,20,-30],[13,-29,-16,-27]]){
+ const d=setup(()=>0)
+ Object.assign(d.player,{x,z})
+ Object.assign(d.rival,{x:tx,z:tz})
+ d.equip('Bow')
+ d.bowMode='Long range'
+ assert(d.attack())
+ assert.deepEqual(d.approach(),[])
+ d.tick()
+ assert.equal(d.stock.Arrows,999)
+ assert.equal(d.rival.hp,19)
+ assert.equal(d.player.x,x)
+}
+const farBank=setup(()=>0)
+Object.assign(farBank.player,{x:-22,z:-30})
+Object.assign(farBank.rival,{x:19,z:-30})
+farBank.equip('Bow')
+farBank.bowMode='Long range'
+farBank.attack()
+assert.equal(farBank.approach().length,1)
+farBank.tick()
+assert.equal(farBank.stock.Arrows,1000)
+farBank.bowMode='Accurate'
+assert(farBank.approach().at(-1).x>=0)
+farBank.equip('Staff')
+assert(farBank.approach().at(-1).x>=0)
+
+// Starter progression and the production chains at each checkpoint.
+const crafter=setup()
+crafter.starterKit()
+assert.equal(Object.keys(crafter.xp).length,10)
+for(const skill in crafter.xp)assert.equal(crafter.level(skill),10)
+assert(crafter.itemsIn('').includes('Apple'))
+assert.equal(crafter.player.hp,38)
+crafter.work('Oven')
+assert.equal(crafter.food,100)
+crafter.work('Grain')
+crafter.work('Oven')
+assert.equal(crafter.food,99)
+assert.equal(crafter.count('Grain'),0)
+assert.equal(crafter.count('Pie'),1)
+assert.equal(crafter.xp.Cooking,threshold(10)+100)
+crafter.player.hp=15
+crafter.eat('Pie')
+assert.equal(crafter.player.hp,31)
+assert.equal(crafter.count('Pie'),0)
+crafter.give('Hide',1)
+crafter.work('Hide')
+assert.equal(crafter.count('Leather'),1)
+assert.equal(crafter.count('Hide'),0)
+assert.equal(crafter.xp.Skinning,threshold(10)+110)
+crafter.work('Iron')
+assert.equal(crafter.count('Iron'),0)
+for(let i=0;i<4;i++){crafter.work('Copper');crafter.work('Forge')}
+assert.equal(crafter.count('Bronze'),4)
+assert.equal(crafter.level('Mining'),11)
+assert.equal(crafter.level('Smelting'),11)
+crafter.work('Silver')
+assert.equal(crafter.count('Silver'),0)
+for(let i=0;i<8;i++){crafter.work('Iron');crafter.work('Forge')}
+assert.equal(crafter.count('Steel'),8)
+crafter.work('Silver');crafter.work('Forge')
+assert.equal(crafter.count('Ingot'),1)
+crafter.train('Bow',400)
+assert.equal(crafter.maxHP,40)
+assert.equal(crafter.player.hp,33)
+assert.equal(crafter.gearName('Bow'),'Fine Bow')
+for(const [level,tier] of [[10,0],[11,1],[13,2],[16,3]]){
+ for(const skill of ['Attack','Ranged','Magic']){
+  crafter.xp[skill]=threshold(level)
+  assert.equal(crafter.tier(skill),tier)
+ }
+}
+const dragons=residents.filter(e=>e.role==='dragon')
+assert.equal(dragons.length,1)
+assert(dragons[0].hp>100)
+assert.equal(dragons[0].hp,dragons[0].spawn.hp)
+assert.equal(adventure.goods.Scale,3)
+
+{
+const nearby=setup()
+const {x,z}=nearby.player
+const discarded=nearby.drop('Apple')
+nearby.place({x,z},'Apple',5)
+nearby.place({x:x+1,z:z-1},'Coins',12)
+nearby.place({x:x-2,z},'Coins',8)
+nearby.place({x:x+3,z},'Hide',1)
+nearby.locked=true
+assert.deepEqual(Object.fromEntries(nearby.collectNearby().items),{Apple:5,Coins:20})
+assert.equal(discarded.items.get('Apple'),1)
+assert.equal(nearby.goods.Coins,20)
+assert.equal(nearby.food,7)
+assert.equal(nearby.collectNearby().items.size,0)
+nearby.player.x+=3
+nearby.collectNearby()
+assert.equal(nearby.goods.Hide,1)
+nearby.player.x=x
+nearby.collectNearby()
+assert.equal(nearby.food,8)
+assert.equal(nearby.ground.size,0)
+}
+
+// The market keeps one active loadout per shortcut. Loot sales spare supplies and purchases.
+{
+ const shop=setup()
+ shop.starterKit()
+ shop.player.x=-5
+ assert.equal(shop.characterLevel,10)
+ shop.xp.Mining=threshold(15)
+ assert.equal(shop.characterLevel,11)
+ for(const name of ['Rune greatsword','Steel shield','Adamant axe','Titanium longbow','Mithril swift staff','Iron mail']){
+  assert(shop.trade('buy',name))
+  shop.fit(name)
+  assert.equal(shop.fitted[catalog[name].slot],name)
+  if(name==='Rune greatsword')assert(shop.twoHands&&!shop.shield)
+  if(name==='Steel shield')assert(shop.shield&&!shop.weapon)
+  if(name==='Adamant axe')assert(shop.shield&&shop.weapon==='Steel sword')
+  if(name==='Titanium longbow'){
+   assert(!shop.shield)
+   shop.bowMode='Long range'
+   assert.equal(shop.reach,48)
+  }
+ }
+ assert.equal(shop.armorReduction,1)
+ assert.equal(shop.mode,'Magic')
+ assert(!shop.trade('buy','Dragon axe'))
+ for(const n of ['Apple','Fire','Arrows','Scale','Hide','Rune helm','Iron mail'])shop.place(shop.player,n,1,true)
+ shop.collectNearby()
+ shop.fit('Rune helm')
+ shop.work('Hide')
+ assert.equal(shop.sellLoot(),prices.Scale)
+ assert.equal(shop.sellLoot(),0)
+ for(const n of ['Rune greatsword','Rune helm','Leather'])assert.equal(shop.count(n),1)
+ assert.equal(shop.count('Iron mail'),2)
+ assert.equal(shop.food,101)
+ assert.equal(shop.stock.Fire,1001)
+ assert.equal(shop.stock.Arrows,1001)
+ shop.unfit('Helm')
+ assert.equal(shop.sellLoot(),prices['Rune helm'])
+}
+for(const [prayer,kind] of [['Range','Bow'],['Magic','Ember'],['Melee','Melee']]){
+ const d=setup()
+ d.prayer=prayer
+ d.strike(d.rival,kind,8)
+ assert.equal(d.player.hp,13)
+ d.strike(d.rival,kind==='Bow'?'Melee':'Bow',8)
+ assert.equal(d.player.hp,5)
+ assert.equal(d.prayer,prayer)
+}
+for(const gear of ['Rune greatsword','Iron shortbow','Rune storm staff']){
+ const d=setup(()=>.99999)
+ d.starterKit()
+ d.give(gear,1)
+ d.fit(gear)
+ d.rival.hp=100
+ let critical=false
+ d.animate=(a,b,kind,damage,max)=>{critical=max}
+ if(d.mode==='Melee'){d.playerTurn=true;d.style='Accurate';d.exchange()}
+ else d.rangedTurn()
+ assert(critical,gear)
+}
+{
+ const d=setup(()=>0)
+ d.starterKit()
+ const e={role:'bandit',hp:20,spawn:{x:4,z:0,hp:20}}
+ const rank=catalog[d.rollGear(e)].rank
+ for(const skill in d.xp)d.xp[skill]=threshold(20)
+ d.scaleEnemy(e)
+ assert.equal(e.hp,35)
+ assert(e.bonus>0)
+ assert(catalog[d.rollGear(e)].rank>rank)
+ d.scaleEnemy(e)
+ assert.equal(e.hp,35)
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ assert.equal(d.prayer,'Melee')
+ d.give('Steel swift staff',1)
+ d.fit('Steel swift staff')
+ assert.equal(d.weapon,'Staff')
+ assert(!d.itemsIn('').includes('Steel swift staff'))
+ d.unfit('Staff')
+ assert.equal(d.weapon,null)
+ assert.equal(d.count('Steel swift staff'),1)
+ assert(d.itemsIn('').includes('Steel swift staff'))
+ assert.equal(d.gearName('Staff'),'Staff')
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ assert.equal(d.maxHit,9)
+ d.style='Aggressive'
+ assert.equal(d.maxHit,11)
+ d.equip('Bow')
+ assert.equal(d.maxHit,8)
+ d.equip('Cloak')
+ assert.equal(d.maxHit,7)
+ d.give('Steel swift staff',1)
+ d.fit('Steel swift staff')
+ d.selectSpell('Ember')
+ assert.equal(d.maxHit,12)
+ d.selectSpell('Root')
+ assert.equal(d.maxHit,1)
+ d.setStaff(true)
+ assert.equal(d.maxHit,11)
+ d.style='Defensive'
+ assert.equal(d.maxHit,8)
+}
+
+import {collapse} from './motion.js'
+for(const role of new Set(spawns.map(s=>s[1]))){
+ assert.equal(collapse(-100,role).fall,0)
+ const mid=collapse(role==='chicken'?200:400,role)
+ assert(mid.fall>0&&mid.fall<1&&mid.buckle>0)
+ const final=collapse(1200,role)
+ assert.equal(final.fall,1)
+ assert.deepEqual(collapse(5900,role),final)
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ d.player.x=-5
+ for(const item of ['Steel helm','Steel shortbow','Rune longsword']){
+  d.give(item,1)
+  d.fit(item)
+ }
+ assert.equal(d.compareGear('Steel helm').verdict,'Equipped')
+ assert.equal(d.compareGear('Iron helm').verdict,'Downgrade')
+ assert.equal(d.compareGear('Rune helm').verdict,'Upgrade')
+ const bow=d.compareGear('Rune longbow')
+ assert.equal(bow.verdict,'Trade-off')
+ assert.equal(bow.baseline,'Steel shortbow')
+ assert(bow.rows.find(r=>r.label==='Attack interval').score<0)
+ assert.equal(bow.rows.find(r=>r.label==='Range').delta,8)
+ assert.equal(d.compareGear('Steel swift staff').verdict,'Upgrade')
+ assert.equal(d.compareGear('Apple'),null)
+ assert.equal(d.weaponSpec.name,'Rune longsword')
+ for(const name of ['Steel shortbow','Steel helm','Apple','Arrows','Air','Rune longsword','Badge','Iron helm'])d.place(d.player,name,1,true)
+ d.collectNearby()
+ d.trade('store','Badge')
+ assert.deepEqual(d.saleLoot,[['Iron helm',1]])
+ assert.equal(d.sellLoot(),prices['Iron helm'])
+ assert.equal(d.count('Apple'),101)
+ assert.equal(d.count('Arrows'),1001)
+ assert.equal(d.count('Air'),1001)
+ assert.equal(d.vault.get('Badge'),1)
+ for(const n of Object.values(d.fitted))assert.equal(d.count(n),2)
+}
+
+// Pickups can upgrade all four shortcuts without interrupting an attack.
+{
+ const d=setup()
+ d.starterKit()
+ d.equip('Bow')
+ d.attack()
+ const target=d.rival
+ const upgrades=['Steel longsword','Rune shield','Steel shortbow','Mithril swift staff']
+ for(const name of upgrades)d.place(d.player,name,1,true)
+ d.collectNearby()
+ assert.deepEqual(pinned.map(slot=>d.fitted[slot]),upgrades)
+ assert.equal(d.weapon,'Bow')
+ assert.equal(d.action,'Bow')
+ assert.equal(d.rival,target)
+ assert(!d.shield)
+ d.equip('Bow')
+ d.equip('Shield')
+ assert(d.shield&&!d.weapon)
+ assert.equal(d.action,'Melee')
+ d.equip('Bow')
+ assert(!d.shield)
+ assert.equal(d.weapon,'Bow')
+ assert.equal(d.action,'Bow')
+ assert.deepEqual(d.saleLoot,[])
+ for(const name of ['Iron shortbow','Rune longbow','Iron shield'])d.place(d.player,name,1,true)
+ d.collectNearby()
+ assert.equal(d.fitted.Bow,'Steel shortbow')
+ assert.equal(d.fitted.Shield,'Rune shield')
+ assert(d.itemsIn('').includes('Rune longbow'))
+ d.place(d.player,'Rune shortbow',1,true)
+ d.collectNearby()
+ assert.equal(d.fitted.Bow,'Rune shortbow')
+ assert(d.itemsIn('').includes('Steel shortbow'))
+ d.equip('Staff')
+ d.equip('Staff')
+ assert.equal(d.weapon,'Staff')
+ assert.equal(d.action,'Magic')
+ d.unfit('Staff')
+ assert.equal(d.weapon,null)
+ assert(d.itemsIn('').includes('Mithril swift staff'))
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ d.unfit('Boots')
+ d.equip('Bow')
+ d.attack()
+ const armor={Helm:'Steel helm',Mail:'Rune mail',Greaves:'Iron greaves',Boots:'Mithril boots'}
+ for(const name of Object.values(armor))d.place(d.player,name,1,true)
+ d.collectNearby()
+ for(const [slot,name] of Object.entries(armor)){
+  assert(d.armor[slot])
+  assert.equal(d.fitted[slot],name)
+ }
+ assert.equal(d.action,'Bow')
+ assert.equal(d.weapon,'Bow')
+ assert.deepEqual(d.saleLoot,[])
+ d.place(d.player,'Iron mail',1,true)
+ d.place(d.player,'Dragon helm',1,true)
+ d.collectNearby()
+ assert.equal(d.fitted.Mail,'Rune mail')
+ assert.equal(d.fitted.Helm,'Dragon helm')
+ assert(d.itemsIn('').includes('Steel helm'))
+ assert(d.itemsIn('').includes('Iron mail'))
+ assert(!d.itemsIn('').includes('Dragon helm'))
+}
+
+{
+ const d=setup(),messages=[]
+ d.starterKit()
+ d.notify=(msg,tone)=>messages.push([msg,tone])
+ d.unfit('Boots')
+ for(const n of ['Rune boots','Iron boots','Steel longsword','Rune shortbow','Apple'])d.place(d.player,n,1,true)
+ d.collectNearby()
+ assert.deepEqual(messages,[
+  ['Auto-equipped · Rune boots','upgrade'],
+  ['Equipped upgrade · Steel sword → Steel longsword','upgrade'],
+  ['Shortcut upgraded · Rune shortbow','upgrade']
+ ])
+ d.collect(d.place(d.player,'Dragon boots',1,true))
+ assert.deepEqual(messages.at(-1),['Equipped upgrade · Rune boots → Dragon boots','upgrade'])
+}
+
+{
+ const bag=setup()
+ bag.starterKit()
+ bag.give('Grain',3)
+ bag.give('Pie',2)
+ const initial=bag.backpackSlots()
+ assert(bag.swapBackpack('Apple',initial.indexOf('Pie'),'Pie'))
+ assert.equal(bag.backpackSlots()[initial.indexOf('Apple')],'Pie')
+ assert(bag.swapBackpack('Apple',15,null))
+ assert.equal(bag.backpackSlots()[15],'Apple')
+ assert(!bag.swapBackpack('Apple',0,'Steel sword'))
+ assert(!bag.swapBackpack('Shield',15,'Apple'))
+ assert(!bag.swapBackpack('Pie',15,'Grain'))
+ bag.give('Coins',10)
+ bag.give('Copper',1)
+ assert.equal(bag.backpackSlots()[15],'Apple')
+ assert.equal(bag.food,100)
+ assert.equal(bag.count('Pie'),2)
+ assert.deepEqual(bag.backpackSlots().slice(0,4),pinned)
+}
+
+for(const [name,bonus] of [['Staff',0],['Steel swift staff',1],['Rune storm staff',2],['Iron spire staff',1]]){
+ const d=setup(()=>0)
+ if(name!=='Staff')d.give(name,1)
+ d.equip('Staff')
+ for(const spell of ['Root','Weaken']){
+  d.selectSpell(spell)
+  assert.equal(d.maxHit,bonus)
+  const hp=d.rival.hp
+  d.cast(spell)
+  assert.equal(d.rival.hp,hp-bonus)
+  assert((spell==='Root'?d.root:d.weak)>d.clock)
+  d.cast(spell)
+  assert.equal(d.rival.hp,hp-bonus)
+  d.clock=d.cooldown
+ }
+ const hp=d.rival.hp
+ d.cast('Bolt')
+ assert.equal(hp-d.rival.hp,2+d.spellBonus+bonus)
+ d.equip('Bow')
+ assert.deepEqual(d.spellRange('Root'),[0,0])
+}
+
+{
+ const d=setup()
+ d.starterKit()
+ assert.equal(d.barrier,0)
+ d.equip('Shield')
+ d.equip('Shield')
+ assert.equal(d.barrier,3)
+ d.strike(d.rival,'Melee',8)
+ assert.equal(d.barrier,1)
+ assert.equal(d.player.hp,d.maxHP)
+ d.strike(d.rival,'Bow',4)
+ assert.equal(d.player.hp,d.maxHP-3)
+ assert.equal(d.barrier,0)
+ d.give('Dragon shield',1)
+ d.reset()
+ d.equip('Shield')
+ d.equip('Shield')
+ assert.equal(d.barrier,0)
+ d.player.x=-5
+ for(let i=0;i<74;i++)d.tick()
+ d.equip('Shield')
+ d.equip('Shield')
+ assert.equal(d.barrier,0)
+ d.tick()
+ d.equip('Shield')
+ d.equip('Shield')
+ assert.equal(d.barrier,10)
+ d.equip('Bow')
+ for(let i=0;i<24;i++)d.tick()
+ assert.equal(d.barrier,10)
+ d.tick()
+ assert.equal(d.barrier,0)
+}
+
+{
+ const d=setup(()=>.99999)
+ d.give('Rune storm staff',1)
+ d.equip('Staff')
+ d.rival.hp=100
+ const hits=[]
+ d.animate=(a,b,kind,damage,max)=>hits.push([kind,damage,max])
+ for(const kind of ['Root','Weaken','Bolt']){
+  d.cast(kind)
+  d.clock=d.cooldown
+ }
+ assert.deepEqual(hits,[['Root',2,false],['Weaken',2,false],['Bolt',4+d.spellBonus+2,true]])
+}
+
+for(const name of ['Rune greatsword','Titanium longbow']){
+ const d=setup()
+ d.starterKit()
+ d.give(name,1)
+ d.fit(name)
+ const slot=catalog[name].slot
+ d.equip('Shield')
+ assert(d.shield&&!d.weapon)
+ assert.equal(d.barrier,3)
+ assert.equal(d.fitted[slot],name)
+ d.equip(slot)
+ assert(!d.shield&&d.twoHands)
+ assert.equal(d.weaponSpec.name,name)
+ d.strike(d.rival,'Bow',2)
+ d.equip('Shield')
+ assert(d.shield&&!d.weapon)
+ assert.equal(d.barrier,1)
+}

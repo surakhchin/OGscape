@@ -1,0 +1,225 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OGscape · Alderford</title>
+<style>
+body{margin:0;background:#152423;color:#ffefd0;font:15px Georgia;overflow:hidden}
+canvas{display:block;cursor:crosshair;touch-action:none}
+header,footer,.enemyTag{position:fixed;background:#142323ed;border:1px solid #b49960;border-radius:5px;box-shadow:0 3px 12px #0004;padding:12px 16px;pointer-events:none}
+header{top:16px;left:16px;line-height:1.65}
+b{font-size:21px;color:#ffdb88;letter-spacing:2px}
+footer{bottom:16px;left:16px;right:16px;line-height:1.6}
+small{color:#c9d5bc}
+nav{position:fixed;right:16px;top:16px;display:grid;gap:6px}
+select,button{font:inherit;color:inherit;background:#243b37;border:1px solid #d3b477;border-radius:4px;padding:9px;cursor:pointer}
+button:hover{background:#496452}
+.enemyTag{transform:translate(-50%,-100%);padding:4px 9px;color:#ffcfab}
+
+#lock{color:#ffdb88}
+button:disabled,select:disabled{opacity:.55}
+.splat{position:fixed;transform:translate(-50%,-50%);background:#952e26;color:white;padding:5px 9px;border:2px solid #ffd584;border-radius:50%;pointer-events:none;font:bold 16px Georgia}
+
+#pk{position:fixed;right:16px;top:16px}
+footer{right:344px}
+aside{position:fixed;bottom:16px;right:16px;width:312px;background:#142322f7;border:1px solid #ad915b;border-radius:7px;box-shadow:0 5px 24px #0006;overflow:hidden}
+nav{position:static;display:flex;gap:0;border-bottom:1px solid #90784c}
+nav button{flex:1;font-size:14px;border:0;border-radius:0;padding:12px 5px}
+button.active{color:#ffdf93;background:#45412e;box-shadow:inset 0 -2px #ebbd68}
+aside{display:flex;flex-direction:column}
+aside:has(nav .active){height:min(414px,calc(100dvh - 100px))}
+nav,#itemTools{flex:none}
+#panel{padding:12px;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#itemMenu{position:fixed;z-index:6;background:#122422;border:1px solid #d3b477;border-radius:6px;padding:7px;min-width:145px;box-shadow:0 5px 18px #0007}
+#itemTitle{color:#ffda89;padding:6px}
+#itemMenu button:not([hidden]){display:block;width:100%;text-align:left;border:0;margin-top:3px}
+.loot{position:fixed;transform:translate(-50%,5px);border:1px solid #c99a50;background:#1f291eeb;padding:2px 6px;color:#ffe195;font-size:12px;white-space:nowrap}
+.loot svg{width:19px;height:19px;vertical-align:middle;margin-right:4px}
+.loot:hover{background:#664926}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.slot{background:linear-gradient(#2d4038,#21332e);border:1px solid #655f45;position:relative;padding:4px 0;font-size:12px;min-height:61px;border-radius:4px;box-sizing:border-box}
+.slot svg{display:block;margin:auto;width:36px;height:36px}
+.slot strong{position:absolute;top:3px;left:4px;color:#ffda76;text-shadow:1px 1px #000}
+.slot:disabled{opacity:1;cursor:default}
+.row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;margin-bottom:6px;border-color:#655f45}
+.row svg{width:34px;height:34px}
+.row small{display:block;margin-top:4px}
+h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
+#hint{margin-top:10px;display:block;line-height:1.35}
+.enemyTag,.splat{z-index:0}aside,header,footer,#pk{z-index:1}
+@media(max-width:740px){footer{right:8px;bottom:8px;left:8px}footer small{display:none}aside{bottom:78px;right:8px;width:min(312px,96vw)}header,footer{font-size:13px;padding:6px}aside:has(nav .active){height:min(414px,50dvh)}}
+#choices{position:fixed;z-index:5;padding:6px;background:#122422;border:1px solid #d3b477;border-radius:5px;box-shadow:0 5px 20px #0008}
+#choices button{display:block;text-align:left;width:100%;border:none;margin:2px 0}
+#choices #attack{min-width:218px;min-height:56px;padding:12px 16px;margin-bottom:6px;border:2px solid #f0b961;border-radius:5px;background:#573821;color:#ffe2a4;font-size:17px;font-weight:bold;box-shadow:inset 0 0 0 2px #382516}
+#choices #attack:hover,#choices #attack:focus-visible{background:#80502b;border-color:#ffe39b;color:#fff6d9}
+#choices #attack:active{background:#442a19}
+#whisperForm{padding:6px;max-width:190px}
+#message{box-sizing:border-box;width:100%;padding:6px;margin:6px 0}
+#ready{color:#a6e5ff}
+#preview{position:fixed;top:67px;right:16px;max-width:min(290px,42vw);padding:9px 12px;pointer-events:none;z-index:2;border-radius:5px;box-shadow:0 3px 12px #0005}
+#preview,.enemyTag.selected{background:#302718;color:#ffe39a;border:1px solid #ffda6b}
+#itemTools{display:flex;align-items:center;gap:5px;height:58px;box-sizing:border-box;padding:6px 10px;background:#192f2b;border-top:1px solid #685e43}
+#itemTools[hidden]{display:none}
+#itemTools small{flex:1;font-size:12px;line-height:1.2}
+#itemTools button{display:grid;place-items:center;width:36px;height:36px;padding:6px;color:#c7bd9f;border-color:#786d50}
+#itemTools button[aria-pressed=true]{color:#ffe195;border-color:#f3c969;background:#554328;box-shadow:0 0 8px #d3943844}
+#itemTools button svg{height:24px;width:24px;fill:currentColor}
+#kit{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,1fr);height:calc(100% - 30px);min-height:226px;box-sizing:border-box;gap:6px;padding:6px;border:1px solid #726043;border-radius:6px;background:radial-gradient(ellipse,#514936,#202b25 78%)}
+#kit .figure{position:absolute;width:100%;height:100%;fill:#ac9365;stroke:#ebc783;opacity:.5;pointer-events:none}
+#kit button{position:relative;justify-self:center;width:100%;max-width:76px;padding:2px;font-size:12px;color:#ffe2a4;border-color:#b99859;background:#342e21;box-shadow:inset 0 0 8px #171713}
+#kit button:hover:enabled{background:#634e2c}
+#kit button svg{display:block;width:32px;height:32px;margin:auto}
+#kit button:disabled{border-style:dashed;color:#dfd7bf;background:#19241ece;opacity:1;cursor:default}
+.slot[aria-pressed=true]{color:#fff1ab;border-color:#ffcf63;background:radial-gradient(#756333,#45391f);box-shadow:inset 0 0 0 1px #aa8134}
+.slot[aria-pressed=true]::after{content:'✓';position:absolute;top:2px;right:4px;color:#ffda70;font-weight:bold}
+.slot.reserved{opacity:.38;border-style:dashed}
+#panel h3{display:flex;justify-content:space-between;align-items:center}
+#panel h3 small{font-size:12px}
+.stash{width:100%;margin:10px 0 0;padding:7px;font-size:13px}
+#quickCombat{position:absolute;top:calc(100% + 9px);left:-1px;box-sizing:border-box;width:216px;height:218px;max-height:42dvh;grid-template-rows:auto minmax(0,1fr);pointer-events:auto;background:#142322f7;border:1px solid #ad915b;border-radius:6px;padding:9px;box-shadow:0 4px 14px #0005;line-height:1.2}
+#quickCombat:not([hidden]){display:grid}
+#quickCombat h3{font-size:14px;margin:0 0 6px;text-align:center}
+#quickCombat div{display:grid;grid-template-columns:1fr;grid-auto-rows:minmax(0,1fr);gap:5px}
+#quickCombat button{font-size:14px;padding:0 2px;min-height:0;border-color:#685e43}
+#quickCombat button[aria-pressed=true]{color:#ffdf93;background:#51432b;border-color:#e6ba63}
+header:has(#quickCombat:not([hidden])) #ready{min-height:1.65em}
+@media(max-width:740px){#quickCombat{width:188px;height:184px;padding:6px;max-height:31dvh}#quickCombat button{font-size:12px;padding:0 1px}}
+#mapButton{position:fixed;right:108px;top:16px;z-index:2;color:#ffe398}
+#travel{position:fixed;right:16px;top:68px;z-index:3;background:#142322f7;border:1px solid #ad915b;border-radius:5px;padding:9px;color:#ffde99}
+summary{cursor:pointer}
+#routes button{display:block;width:100%;text-align:left;margin-top:4px}
+#routes{max-height:52vh;overflow:auto}
+#preview{top:118px}
+#chest{width:min(400px,85vw);max-height:70vh;overflow:auto;color:#ffefd0;border:1px solid #ad915b;border-radius:9px;background:#142322;padding:18px}
+#chest::backdrop{background:#0e14175c}
+#chest form{float:right}
+#chest h2{margin:0 0 6px;color:#ffda89;font-weight:normal}
+#wares h3{margin:16px 0 6px}
+#wares section{display:flex;align-items:center;gap:6px;border-top:1px solid #44574b;padding:6px 0}
+#wares span{flex:1}
+#wares svg{width:30px;height:30px}
+#wares button{font-size:13px;padding:6px}
+#currency{color:#bcd3c5;font-size:14px}
+#atlas{background:#142623;color:#fff1c9;border:1px solid #caad71;border-radius:10px;padding:14px;width:min(1160px,91vw,calc(170dvh - 215px));max-height:92dvh;overflow:auto}
+#atlas::backdrop{background:#091617c9}
+#atlas form{float:right}
+#atlas h2{font-weight:400;letter-spacing:1px;margin:0 0 4px}
+#chart{display:block;width:100%;margin:12px 0}
+#chart .land{cursor:pointer;outline:none}
+#chart .coast{fill:transparent;stroke:transparent;stroke-width:5}
+#chart .land:is(:hover,:focus) .coast{stroke:#fff39b;fill:#ffffaa44}
+#chart text{text-anchor:middle;fill:#fff1ca;font: bold 23px Georgia}
+#chart .legend{font:16px Georgia;fill:#dfeddc}
+#locator,#trail{pointer-events:none}
+#location{color:#9de3d5}
+@media(max-width:560px){#mapButton{top:67px;right:12px}#travel{top:111px}#atlas{width:90vw;padding:8px}#chart .legend{font-size:17px}}
+.skill{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;padding:6px 0}
+.skill progress{width:100%;height:9px;margin:4px 0;accent-color:#eaba5e}
+#xpGain{position:fixed;left:50%;top:18px;transform:translateX(-50%);pointer-events:none;background:#192b22ed;color:#ffe697;padding:9px 15px;border-radius:6px;border:1px solid #af914e}
+#mini{position:fixed;top:16px;right:224px;padding:0;overflow:hidden;border:3px solid #c6a86b;border-radius:50%;box-shadow:0 3px 12px #0007;background:#32657a;z-index:1}
+#radar{display:block;width:134px;height:134px}
+#preview{max-width:175px}
+#retreat{color:#ffcf69;font-weight:bold}
+#chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
+#bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}
+#itemTools small{font-size:11px}
+@media(max-width:800px){#mini{top:118px;right:10px}#radar{width:84px;height:84px}#preview{top:86px;right:102px}}
+@media(max-width:560px){#mini{top:156px}#preview{top:156px}}
+.enemyTag.combatTarget{z-index:1;min-width:114px;text-align:center;white-space:nowrap}
+.enemyTag.combatTarget::after{content:"";display:block;height:8px;margin:4px 0 2px;border:1px solid #100e0b;border-radius:3px;background:linear-gradient(90deg,var(--life) var(--health),#802629 var(--health));box-shadow:0 0 0 1px #fff3}
+#vitals{position:fixed;z-index:1;transform:translate(-50%,-100%);pointer-events:none;display:flex;align-items:center;gap:6px;background:#0d201ee8;border:1px solid #ceb777;padding:3px 5px;color:#ffe69f;font:bold 12px Georgia;border-radius:5px;white-space:nowrap}
+#life{background:#842925;width:max(94px,calc(var(--hp, 94px) + var(--barrier, 0px)));transition:width .15s;position:relative;text-align:center;color:white;line-height:15px;border-radius:3px;overflow:hidden;isolation:isolate;text-shadow:0 1px 3px #000}
+#life:before{content:"";position:absolute;inset:0 auto 0 0;width:var(--hp);background:var(--tint);transition:width .15s;z-index:-1}
+#ward{color:#97edff}
+.splat.statusHit{white-space:nowrap;border-radius:9px;background:#193f63;border-color:#8edcff}
+.splat.maximum{background:#6e2913;border:3px solid #ffe379;border-radius:8px;color:#fff3a5;box-shadow:0 0 18px #ffaf29;font-size:22px;white-space:nowrap;z-index:3}
+.shopFilters{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0}
+.shopFilters button{flex:1}
+#wares small{display:block;margin-top:4px}
+#wares .bulk{width:100%;background:#544427;color:#ffe396}
+#wares button:disabled{opacity:.58;cursor:default}
+#chest{width:min(464px,86vw)}
+#currency{color:#ffe39b}
+.siteLabel{position:fixed;transform:translate(-50%,-100%);padding:3px 7px;font-size:12px;white-space:nowrap;border-radius:5px;background:#16251eed;color:#ffde8b}
+.slot{overflow-wrap:anywhere}
+#prayers{position:fixed;display:grid;gap:5px;transform:translate(calc(-100% - clamp(44px,7vw,96px)),-50%);z-index:1;pointer-events:none}
+#prayers button{pointer-events:auto;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;padding:5px;background:#142726;opacity:.43;transition:opacity .14s,box-shadow .14s}
+#prayers button[aria-pressed=true]{opacity:.8;border:2px solid #ffda73;background:#544324;box-shadow:0 0 7px #ffd16277}
+#prayers button:is(:hover,:focus-visible){opacity:1;box-shadow:0 0 9px #ffe3a8}
+#prayers svg,#sigil svg{display:block;width:100%;height:100%}
+#sigil{width:20px;height:20px}
+#panel:not([hidden]):has(.staffModes){display:flex;flex-direction:column;gap:8px;padding:10px}
+#panel:has(.staffModes) h3{margin:0}
+.staffModes,.staffStyles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.staffModes .row,.staffStyles .row{margin:0;justify-content:center;text-align:center;font-size:14px;padding:8px 2px}
+.staffStyles .row small,.staffModes .row small{font-size:12px}
+@media(max-height:680px),(max-width:740px){
+ #panel:has(.staffModes) #hint,.staffStyles small{display:none}
+ #panel:has(.staffModes){gap:4px;padding:5px}
+ .staffModes .row,.staffStyles .row{padding:4px 1px;font-size:13px}
+ #prayers button{width:32px;height:32px}
+}
+.combatHeading{display:flex;justify-content:space-between;align-items:center;gap:5px}
+.combatHeading strong{white-space:nowrap;font-size:12px;color:#ffe879;background:#493b22;border-radius:4px;padding:3px 5px}
+#quickCombat .combatHeading span{font-size:13px;line-height:1.1;text-align:left}
+.gearTip{position:fixed;z-index:8;pointer-events:none;width:min(286px,calc(100vw - 16px));box-sizing:border-box;padding:12px;background:#10211ffc;color:#ffefd0;border:1px solid #b69b66;border-radius:7px;box-shadow:0 6px 24px #0008;font:13px Georgia}
+.gearTip div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+.gearTip b{font-size:15px}
+.gearTip small{display:block;padding:5px 0;border-top:1px solid #455648;font-size:12px}
+.gearTip .better{color:#80ef9b}
+.gearTip .worse{color:#ff8981}
+#log{line-height:1.35;overflow-wrap:anywhere;max-height:10.8em;overflow:auto;scrollbar-width:thin}
+#log>div{color:#c3cec4}
+#log>div:last-child{color:#fff3d3;font-weight:bold}
+#log>div.warning{color:#ffca74}
+#log>div.upgrade{color:#83ef9c}
+#log>div.speech{color:#97e6f5}
+#log:has(>div:nth-child(5)){margin-block:3px}
+@media(max-width:740px){
+ #log{line-height:16px;max-height:80px}
+ aside{bottom:116px}
+ body:has(#retreat:not(:empty)) aside{bottom:138px}
+ body:has(#chatLine:not([hidden])) aside{bottom:172px}
+}
+.slot[draggable]{cursor:grab;user-select:none}
+.slot.dragSource{opacity:.48}
+.slot.dropTarget{border-color:#ffe084;background:#52502e;box-shadow:inset 0 0 0 1px #ffe084}
+#life:after{content:"";position:absolute;inset:0 auto 0 var(--hp);width:var(--barrier);background:white;transition:left .15s,width .15s;z-index:-1}
+#shieldClock:not(:empty){position:absolute;top:2px;right:2px;padding:2px 4px;border-radius:4px;background:#10202bef;color:#ecfaff;font:bold 12px Georgia}
+.splat.blocked{background:#eaf8ff;color:#173446;border-color:white;border-radius:6px}
+</style>
+
+<div id="prayers" role="group" aria-label="Protection prayers"></div>
+<div id="vitals" title="Average of all skills"><span id="sigil"></span><span id="level"></span><span id="life"></span></div>
+<header><b>OGscape</b><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
+<button id="pk">Disable PvP</button>
+<aside><nav aria-label="Character"><button>Items</button><button>Combat</button><button>Spells</button></nav>
+<div id="panel"></div>
+<div id="itemTools"><small id="itemHint">Click gear to equip or an apple to eat. Right-click to inspect or drop.</small>
+<button id="skills" aria-label="Toggle stats" title="Stats" aria-pressed="false" aria-controls="panel"><svg viewBox="0 0 24 24"><path d="M2 21V13H7V21ZM10 21V8H15V21ZM18 21V3H23V21Z"/></svg></button>
+<button id="outfit" aria-label="Toggle equipment" title="Equipment" aria-pressed="false" aria-controls="panel">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="3.2"/><path d="M7 8Q12 6.7 17 8L21 15L18.6 16.4L15.4 11.8L16.7 23H13L12 16L11 23H7.3L8.6 11.8L5.4 16.4L3 15Z"/></svg>
+</button>
+<button id="runes" aria-label="Rune pouch" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h12l-3 5H9zm2 6h8c9 9 6 14-4 14S-1 17 8 8" /><path fill="#28342c" d="M12 10l4 5-4 5-4-5z"/></svg></button>
+<button id="quiver" aria-label="Quiver" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14l-3 12H8zM4 3l5-2 1 8H7zm7-2h3v8h-3zm6 1 4 2-3 5h-3z"/></svg></button>
+<button id="food" aria-label="Food pocket" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8C0 2 1 23 10 22l2-1 2 1C23 23 24 2 12 8M12 6Q12 0 20 1Q19 7 12 6"/></svg></button>
+</div></aside>
+<div id="xpGain" hidden></div><div id="preview" hidden></div>
+<button id="mapButton">Map · M</button>
+<dialog id="atlas" aria-label="World map">
+<form method="dialog"><button aria-label="Close map">×</button></form>
+<h2>The Alderford Frontier</h2><small id="location"></small>
+<svg id="chart" aria-label="Thirteen walkable regions, north up" viewBox="0 0 1300 720"></svg>
+<small>Click a region to walk there · Blue dot marks you · Mint icons mark sanctuaries · North ↑</small>
+</dialog>
+<details id="travel"><summary>Travel</summary><div id="routes"></div></details>
+<dialog id="chest"><form method="dialog"><button aria-label="Close chest">×</button></form><h2 id="chestName"></h2><div id="currency"></div><div id="wares"></div><div class="gearTip" id="shopTip" role="tooltip" hidden></div></dialog>
+<div class="gearTip" id="bagTip" role="tooltip" hidden></div>
+<div id="itemMenu" hidden><div id="itemTitle"></div><button id="inspect">Inspect</button><button id="transfer" hidden></button><button id="dropOne">Drop</button><button id="dropAll">Drop stack</button></div>
+<div id="choices" hidden>
+<div id="options"><button id="use"></button><button id="attack">Attack Rowan</button><button id="walk">Walk here</button><button id="whisper">Whisper Rowan</button></div>
+<form id="whisperForm" hidden><small id="whisperName">Rowan · local bot only</small><input id="message" maxlength="100" placeholder="Whisper…" aria-label="Whisper Rowan" required><button>Whisper</button></form>
+</div>
+<button id="mini" title="Open map · Red enemies, gold resources, blue chests" aria-label="Open world map"><svg id="radar" aria-hidden="true"></svg></button>
+<div id="bubble" hidden></div>
+<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · ← → rotate · ↑ ↓ tilt · Scroll to zoom</small></footer>
+<script type="module" src="./game.js"></script>
