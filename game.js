@@ -899,11 +899,20 @@ ui('hideBag').onclick=()=>{
  selectTab('')
 }
 for(const btn of tabs)btn.onclick=()=>selectTab(btn.textContent)
-function combatHeading(d){
+let statusOpen=true,stylesOpen=true
+ui('statusToggle').onclick=()=>{
+ statusOpen=!statusOpen
+ ui('statusToggle').setAttribute('aria-expanded',String(statusOpen))
+}
+function combatHeading(d,compact=false){
  const fixed=d.mode==='Magic'&&d.spellRange(d.spell)[0]===d.maxHit
  const maximum=d.maxHit
  const hit=maximum?(fixed?'On-hit ':'Max hit ')+maximum:'No damage'
- return '<h3 class="combatHeading"><span>'+(d.gearName(d.weapon)||'Unarmed')+'</span><strong>'+hit+'</strong></h3>'
+ const content='<span class="weaponName">'+(d.gearName(d.weapon)||'Unarmed')+'</span><strong>'+hit+'</strong>'
+ if(!compact)return '<h3 class="combatHeading">'+content+'</h3>'
+ const style=d.weapon==='Bow'?d.bowMode:d.weapon==='Staff'?(d.staffMelee?'Staff melee':'Autocast · '+(d.spell||'No spell')):d.style
+ return '<h3 class="combatHeading desktopTitle">'+content+'</h3>'+
+  '<button class="combatToggle" data-collapse="styles" aria-controls="styleChoices" aria-expanded="'+stylesOpen+'"><span style="flex:1"><span class="combatHeading">'+content+'</span><small>'+style+'</small></span></button>'
 }
 // Replacing a pressed button before pointerup can cancel the browser's click.
 let pressedControl=null
@@ -942,7 +951,7 @@ function refreshCombat(){
  }else{
   for(const [name,tip] of Object.entries(styles))option(name,name,name===d.style,tip)
  }
- box.innerHTML=combatHeading(d)+'<div>'+choices.join('')+'</div>'
+ box.innerHTML=combatHeading(d,true)+'<div id="styleChoices">'+choices.join('')+'</div>'
 }
 const bagPanel=ui('panel')
 let dragging=null,dropSlot=null
@@ -1113,7 +1122,13 @@ function usePinned(action){
  refresh()
 }
 ui('quickCombat').onclick=ui('panel').onclick=e=>{
- const action=e.target.closest('button')?.dataset.action
+ const button=e.target.closest('button')
+ if(button?.dataset.collapse==='styles'){
+  stylesOpen=!stylesOpen
+  button.setAttribute('aria-expanded',String(stylesOpen))
+  return
+ }
+ const action=button?.dataset.action
  if(!action)return
  if(viewItem==='outfit'&&e.currentTarget===ui('panel')){
   duel.unfit(action)

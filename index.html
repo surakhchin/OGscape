@@ -192,7 +192,21 @@ summary{cursor:pointer}
 .slot .ability{display:block;min-height:16px;margin:3px 2px 1px;border-radius:3px;background:#181f21;color:#ffdf93;font:bold 11px/16px Georgia;white-space:nowrap}
 .splat.specialHit{box-shadow:0 0 13px #ffe38b;border-color:#fff7b9}
 .slot .ability:empty{background:transparent}
-#stick,#cameraZoom{display:none}
+#stick,#cameraZoom,#statusToggle,#quickCombat .combatToggle{display:none}
+@media (any-pointer:coarse){
+ #statusToggle,#quickCombat .combatToggle{display:flex;align-items:center;justify-content:space-between;pointer-events:auto;min-height:38px;width:100%;padding:0 3px;background:transparent;border:0;color:#ffdf93}
+ #statusToggle{min-width:126px;font:bold 21px Georgia}
+ #statusToggle::after,#quickCombat .combatToggle::after{content:"";width:7px;height:7px;flex:none;border:solid #dfbd79;border-width:0 2px 2px 0;transform:rotate(225deg);margin:4px 5px 0 8px}
+ #statusToggle[aria-expanded=false]::after,#quickCombat .combatToggle[aria-expanded=false]::after{transform:rotate(45deg);margin-top:-4px}
+ header>b,#statusToggle[aria-expanded=false]+#statusDetails,#quickCombat .desktopTitle,#quickCombat .combatToggle[aria-expanded=false]+div{display:none}
+ #quickCombat:has(.combatToggle[aria-expanded=false]){height:auto;max-height:none;grid-template-rows:auto}
+ #quickCombat .combatToggle{margin-bottom:4px;text-align:left}
+ #quickCombat .combatToggle[aria-expanded=false]{margin-bottom:0}
+ #quickCombat .combatToggle .combatHeading{flex:1;flex-wrap:wrap;color:#ffefd0;font-weight:bold}
+ #quickCombat .combatToggle .weaponName{flex:1;min-width:62px}
+ #quickCombat .combatToggle small{display:block;margin-top:3px;font:12px Georgia;color:#ffdf93}
+ #quickCombat .combatToggle[aria-expanded=true] small{display:none}
+}
 @media (any-pointer:coarse){
  #mini,#stick{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  #mini svg,#stick span{pointer-events:none}
@@ -229,7 +243,7 @@ summary{cursor:pointer}
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
 <div id="vitals" title="Average of all skills"><span id="sigil"></span><span id="level"></span><span id="life"></span></div>
-<header><b>OGscape</b><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
+<header><b>OGscape</b><button id="statusToggle" aria-expanded="true" aria-controls="statusDetails">OGscape</button><div id="statusDetails"><div id="place"></div><div id="stats"></div><div id="ward"></div><div id="lock"></div><div id="ready"></div></div><section id="quickCombat" aria-label="Combat styles" hidden></section></header>
 <button id="pk">Disable PvP</button>
 <aside><nav aria-label="Character"><button>Items</button><button>Combat</button><button>Spells</button></nav>
 <div id="panel"></div>
