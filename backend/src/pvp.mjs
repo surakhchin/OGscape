@@ -2,7 +2,7 @@ import {shieldPower,catalog,recipes,bowModes,rangeDistance,distance,sharedFronti
 
 const foods={Apple:6,Pie:16}
 const supplies=['Apple','Pie','Arrows','Fire','Water','Earth']
-const commands=['challenge','accept','cancel','retreat','chase','Apple','Pie']
+const commands=['attack','cancel','retreat','chase','Apple','Pie']
 export function validPvp(p){
   if(p===undefined)return true
   return !!p&&typeof p.enabled==='boolean'&&['Melee','Bow','Magic'].includes(p.mode)&&
@@ -128,8 +128,8 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
     const other=find(r.bout.foe)
     if(!other||other.bout?.foe!==r.id||r.bout.until<=now||!sharedFrontier(r,other)||
        rangeDistance(r,other)>24||!r.profile?.enabled||!other.profile?.enabled){
-      end(r,'Duel ended')
-      if(other?.bout?.foe===r.id)end(other,'Duel ended')
+      end(r,'Combat ended')
+      if(other?.bout?.foe===r.id)end(other,'Combat ended')
     }
   }
   if(!p||!input?.enabled||!p.hp)return dirty
@@ -143,20 +143,20 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
       mark(a)
     }
   }
-  if(cmd==='challenge'&&!p.bout&&!q.bout){
-    pair('invited',15000)
-    p.bout.stage='waiting'
-    return dirty
-  }
+  if(cmd==='attack'&&!p.bout&&!q.bout)pair('chasing',15000)
   if(!p.bout)return dirty
-  if(cmd==='cancel'&&p.bout.stage!=='locked'){
-    end(p,'Duel ended');end(q,'Duel ended')
+  if(cmd==='cancel'&&(p.bout.stage==='escaped'||p.bout.stage==='chasing'&&p.bout.pursuing)){
+    end(p,'Combat ended');end(q,'Combat ended')
     return dirty
   }
-  if(cmd==='accept'&&p.bout.stage==='invited'&&input.target===q.id)pair('chasing',15000,q)
   if(cmd==='chase'&&p.bout.stage==='escaped'&&now>=p.bout.next)pair('chasing',15000)
-  if(p.bout.stage==='chasing'&&distance(p,q)&&(inRange(p,q)||inRange(q,p))){
-    pair('locked',15000,p.bout.pursuing?p:q)
+  if(p.bout.stage==='chasing'&&distance(p,q)){
+    const attacker=p.bout.pursuing?p:q
+    const defender=attacker===p?q:p
+    if(inRange(attacker,defender)||cmd==='attack'&&input.target===q.id&&inRange(p,q)){
+      pair('locked',15000,attacker)
+      p.bout.next=q.bout.next=now
+    }
   }
   if(p.bout.stage!=='locked')return dirty
   if(cmd==='retreat'&&p.bout.rounds>=3&&!(p.bout.root>now)){

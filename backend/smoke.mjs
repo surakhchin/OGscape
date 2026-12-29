@@ -114,17 +114,15 @@ try{
     style:'Accurate',prayer:null,spell:null,
     stock:{Apple:1,Pie:0,Fire:0,Water:0,Earth:0,Arrows:0}}})
   const defender=await b(6,duel())
-  const [invite,challenger]=await Promise.all([
-    waitFor(sockets[1],'message'),a(7,duel('challenge',defender.pvp.id))
+  const [incoming,attacker]=await Promise.all([
+    waitFor(sockets[1],'message'),a(7,duel('attack',defender.pvp.id))
   ])
-  if(decode(invite).pvp?.bout?.stage!=='invited')throw Error('Missing challenge')
-  const accepted=await b(6,duel('accept',challenger.pvp.id))
-  if(accepted.pvp?.bout?.stage!=='locked')throw Error('Duel did not lock')
-  await delay(1250)
+  const hit=decode(incoming).pvp
+  if(hit?.bout?.stage!=='locked'||hit.hp>=18||attacker.pvp.hp>=18)throw Error('Missing opening hits')
   const round=await b(9,duel('retreat'))
-  if(round.pvp?.bout?.rounds!==1||round.pvp.x!==6||round.pvp.hp>=18||
+  if(round.pvp?.bout?.stage!=='locked'||round.pvp.bout.rounds<1||round.pvp.x!==6||round.pvp.hp>=18||
      round.players[0]?.hp>=18)throw Error('Duel lock or damage failed')
-  console.log('PvP consent, round damage and early retreat blocking passed')
+  console.log('Open PvP, round damage and early retreat blocking passed')
 }finally{
   for(const ws of sockets)ws.close()
 }

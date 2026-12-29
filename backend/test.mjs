@@ -257,7 +257,7 @@ const profile=(extra={})=>({
   stock:{Apple:3,Pie:1,Arrows:10,Fire:10,Water:10,Earth:10},...extra
 })
 
-test('PvP challenges require consent, lock three rounds and support retreat and pursuit',async()=>{
+test('Open attacks lock three rounds and support retreat and pursuit',async()=>{
   const {run,join,messages,db}=setup()
   await join('a',6)
   await join('b',7)
@@ -268,22 +268,18 @@ test('PvP challenges require consent, lock three rounds and support retreat and 
   })
   await send('a')
   await send('b')
-  const a=last('a').id,b=last('b').id
-  await send('a',{target:b,command:'challenge'})
-  assert.equal(last('b').bout.stage,'invited')
-  await send('a',{target:b,command:'accept'})
-  assert.equal(last('a').bout.stage,'waiting')
-  await send('b',{target:a,command:'accept'})
+  await send('a',{target:last('b').id,command:'attack'})
+  assert.equal(last('b').bout.stage,'locked')
+  assert.ok(last('b').hp<90)
   assert.equal(last('a').bout.stage,'locked')
   await send('a',{command:'retreat',rounds:99},12)
   assert.equal(last('a').x,6)
-  assert.equal(last('a').bout.rounds,0)
+  assert.equal(last('a').bout.rounds,1)
   const advance=()=>{
     const row=db.rows.get('room:world'),players=JSON.parse(row.roster.S)
     for(const p of players){p.bout.next=0;p.bout.reload=0}
     row.roster.S=JSON.stringify(players)
   }
-  advance()
   await Promise.all([send('a'),send('b')])
   assert.equal(last('a').bout.rounds,1)
   assert.equal(last('b').bout.rounds,1)
@@ -307,7 +303,7 @@ test('PvP challenges require consent, lock three rounds and support retreat and 
   assert.equal(last('a').bout.stage,'chasing')
   await send('b',{},10)
   assert.equal(last('a').bout.stage,'locked')
-  assert.equal(last('b').bout.rounds,0)
+  assert.equal(last('b').bout.rounds,1)
   await run('a','$disconnect')
   assert.equal(last('b').bout,undefined)
 })
@@ -324,7 +320,7 @@ test('PvP validates supplies and protects sanctuaries, resolves prayer, spells a
     now+=2000
     advancePvp([a,b],a,old,profile(input),now,now,()=>.99)
   }
-  act({command:'challenge',target:'b'})
+  act({command:'attack',target:'b'})
   assert.equal(a.bout,undefined)
   a.x=5;b.x=11
   a.bout={foe:'b',stage:'locked',until:50000,next:0,rounds:0}
@@ -365,4 +361,35 @@ test('shield absorbs after prayer and cannot refill on an equipment replay',()=>
   tick(7000)
   assert.equal(other.fx.absorbed,0)
   assert.equal(player.hp,39)
+})
+
+test('open ranged combat hits immediately, but neither side can fire across sanctuary boundaries',()=>{
+  for(const [x,enemyX] of [[-5,5],[5,-5],[5,16]]){
+    const p={id:'a',x,z:0,hp:40,max:40,level:10}
+    const q={...p,id:'b',x:enemyX,profile:profile(),spent:{}}
+    advancePvp([p,q],p,null,profile({mode:'Bow',command:'attack',target:'b'}),1,1000,()=>.5)
+    if(x<0||enemyX<0){
+      assert.equal(q.hp,40)
+      assert.equal(q.bout,undefined)
+      assert.equal(p.spent.Arrows,undefined)
+    }else{
+      assert.equal(p.bout.stage,'locked')
+      assert.equal(q.bout.rounds,1)
+      assert.equal(p.spent.Arrows,1)
+      assert.ok(q.hp<40)
+      assert.equal(p.hp,40)
+    }
+  }
+})
+
+test('a defender can run to safety before melee contact',()=>{
+  const p={id:'a',x:9,z:0,hp:40,max:40,level:10}
+  const q={...p,id:'b',x:2,profile:profile({mode:'Bow'}),spent:{}}
+  advancePvp([p,q],p,null,profile({command:'attack',target:'b'}),1,1000)
+  assert.equal(q.bout.stage,'chasing')
+  const old=structuredClone(q)
+  q.x=-2
+  advancePvp([p,q],q,old,profile({mode:'Bow'}),2,2000)
+  assert.equal(p.bout,undefined)
+  assert.equal(q.hp,40)
 })

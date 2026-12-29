@@ -910,13 +910,6 @@ ui('confirmReset').onclick=()=>{
  saving=false
  location.reload()
 }
-ui('pk').onclick=()=>{
- showSettings(false)
- if(arena.active||!safe(hero))return say('Return to a sanctuary to change PvP status.')
- hero.pk=!hero.pk;stop()
- ui('pk').textContent=hero.pk?'Disable PvP':'Enable PvP'
- say(hero.pk?'Click an opponent to attack.':'PvP disabled.')
-}
 const descriptions={
  Grain:'Bake with an apple at the Boar Hollow oven.',Pie:'Apple pie · Eat for 16 HP outside melee.',Copper:'Smelt at a forge.',Iron:'Smelt at level 11.',Silver:'Smelt at level 13.',
  Scale:'Dragon scale · Sell at market.',Feather:'Sell at market.',Leather:'Sell at market.',Bronze:'Bronze bar · Sell at market.',Steel:'Steel bar · Sell at market.',Ingot:'Silver ingot · Sell at market.',
@@ -1543,7 +1536,7 @@ function pick(e){
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
- if(obj?.peerId)return (selectedPlayer===obj?'Clear target · ':'Target · ')+obj.name
+ if(obj?.peerId)return (safe(hero)||safe(obj)?'Protected · ':'Attack · ')+obj.name
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
  if(obj?.kind==='rest')return 'Rest at the inn · Restore HP'
@@ -1858,7 +1851,10 @@ renderer.domElement.onpointerdown=e=>{
  if(e.button!==0)return
  const {hit,goal}=pick(e)
  if(arena.active&&hit?.peerId)return
- if(hit?.peerId)return selectPlayer(selectedPlayer===hit?null:hit)
+ if(hit?.peerId){
+  selectPlayer(hit)
+  return arena.request('attack')
+ }
  if(!arena.active)selectPlayer(null)
  if(hit?.role)return attackEnemy(hit)
  walkTo(goal,hit?.parts?hit:null)
@@ -1890,7 +1886,7 @@ ui('walk').onclick=()=>{
 }
 ui('attack').onclick=()=>attackEnemy(menuTarget)
 function attackEnemy(enemy){
- if(arena.active)return say("Finish your duel first.")
+ if(arena.active)return say('Already fighting a player.')
  menu.hidden=true
  if(duel.locked)return say('Already fighting '+bot.name+'.')
  if(!duel.target(enemy))return
@@ -2104,13 +2100,13 @@ function tick(){
  for(const id of ['retreat','lock'])ui(id).classList.toggle('warning',duel.locked&&remaining>0)
  ui('retreat').textContent=duel.locked?(remaining>0?'⚠ You can’t run away yet · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
  if(arena.active)ui('retreat').textContent=arena.stage==='chasing'?'Pursuing opponent':arena.ready?'Click ground to retreat':'Combat locked · '+arena.bout.rounds+'/3 rounds'
- ui('place').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':hero.pk?'PvP active':'Peaceful')
+ ui('place').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':'Open PvP')
  ui('level').textContent='Lv '+duel.characterLevel
  const life=ui('life')
  life.textContent=hero.hp+' / '+duel.maxHP
  life.style.setProperty('--tint','hsl('+120*hero.hp/duel.maxHP+' 63% 37%)')
  ui('stats').textContent='Apples '+duel.food+' · '+duel.goods.Coins.toLocaleString()+' gold'
- ui('lock').textContent=arena.active?'Player duel':duel.locked?(duel.rounds<3?'Locked · '+duel.rounds+'/3 rounds':'Click away to retreat'):duel.stun>duel.clock?bot.name+' stunned':'Free movement'
+ ui('lock').textContent=arena.active?'Player combat':duel.locked?(duel.rounds<3?'Locked · '+duel.rounds+'/3 rounds':'Click away to retreat'):duel.stun>duel.clock?bot.name+' stunned':'Free movement'
  refresh()
 }
 // Measure only when the HUD changes size, never on every animation frame.
@@ -2427,11 +2423,11 @@ function showVisitors(players,volleys=[]){
 const arena={
  spent:{},due:Infinity,root:0,
  get stage(){return this.bout?.stage},
- get active(){return this.stage==='locked'||this.stage==='chasing'},
+ get active(){return this.stage==='locked'||this.stage==='chasing'&&this.bout.pursuing},
  get foe(){return visitors.get(this.bout?.foe)},
  get ready(){return this.bout?.rounds>=3&&performance.now()>=this.root},
  profile(){
-  return {enabled:hero.pk&&!duel.locked&&!duel.action&&!duel.alert,
+  return {enabled:true,
    guard:duel.barrier?duel.shieldReady:undefined,
    mode:duel.mode,prayer:duel.prayer,style:duel.bowMode,spell:duel.spell,
    stock:{Apple:duel.food,Pie:duel.goods.Pie,...duel.stock}}
@@ -2449,6 +2445,20 @@ const arena={
  },
  request(command){
   if(this.command)return
+  if(command==='attack'){
+   const target=selectedPlayer
+   if(!target||!duel.shared)return
+   if(safe(hero)||safe(target))return say('Players in sanctuaries are protected.')
+   if(this.stage==='escaped'&&this.foe===target){
+    if(performance.now()<this.next)return say('Wait two seconds before pursuing.')
+    command='chase'
+   }else if(!target.pvp||target.dueling&&target!==this.foe||this.bout&&target!==this.foe){
+    return say('That player is unavailable.')
+   }
+   if(duel.locked&&!duel.leave())return
+   stop()
+   duel.reset()
+  }
   if(command==='retreat'&&this.stage==='locked'&&!this.ready){
    return say(performance.now()<this.root?'Rooted.':'Finish three rounds before retreating.','warning')
   }
@@ -2476,7 +2486,7 @@ const arena={
   this.due=this.bout?now+this.bout.expires:Infinity
   if(this.stage==='locked')this.due=Math.min(this.due,this.next)
   if(this.active){
-   if(!['locked','chasing'].includes(old)){
+   if(old!==this.stage){
     stop();duel.reset();resetTouch()
    }
    if(this.foe&&selectedPlayer!==this.foe)selectPlayer(this.foe)
@@ -2510,7 +2520,8 @@ const arena={
    this.escapeTo=null
    if(goal)walkTo(goal)
   }
-  if(this.stage==='invited'&&old!=='invited')say((this.foe?.name||'A player')+' challenged you.')
+  if(old!==this.stage&&this.stage==='locked')say('In combat with '+(this.foe?.name||'a player')+'.','warning')
+  if(old!==this.stage&&this.stage==='chasing'&&!this.bout.pursuing)say((this.foe?.name||'A player')+' is pursuing you.','warning')
   this.play(hero,state.fx)
   for(const peer of visitors.values())this.play(peer,peer.fx)
   this.draw()
@@ -2551,13 +2562,14 @@ const arena={
   const target=this.bout?this.foe:selectedPlayer
   bar.hidden=!target||!duel.shared
   if(bar.hidden)return
-  let title=target.name,cmd='challenge',label='Challenge',disabled=false
-  cancel.hidden=!this.bout||this.stage==='locked'
+  let title=target.name,cmd='attack',label='Attack',disabled=false
+  cancel.hidden=!this.bout||this.stage==='locked'||this.stage==='chasing'&&!this.bout.pursuing
   ui('duelEat').hidden=this.stage!=='locked'
   switch(this.stage){
-   case 'waiting':label='Waiting…';disabled=true;break
-   case 'invited':cmd='accept';label='Accept';break
-   case 'chasing':label=this.bout.pursuing?'Closing in':'Approaching';disabled=true;break
+   case 'chasing':
+    if(this.bout.pursuing){label='Closing in';disabled=true}
+    else label='Fight back'
+    break
    case 'locked':
     title+=' · '+target.hp+' HP · '+Math.min(3,this.bout.rounds)+'/3'
     label=performance.now()<this.root?'Rooted':'Retreat'
@@ -2566,12 +2578,12 @@ const arena={
     cmd='chase';label='Chase';disabled=performance.now()<this.next;break
    default:
     if(safe(hero)||safe(target)){label='Sanctuary';disabled=true}
-    else if(!this.profile().enabled||!target.pvp||target.dueling){label='Unavailable';disabled=true}
+    else if(!target.pvp||target.dueling){label='Unavailable';disabled=true}
   }
   ui('duelTitle').textContent=title
   action.textContent=label
   action.disabled=disabled
-  action.onclick=()=>this.request(cmd)
+  action.onclick=()=>{if(cmd==='attack')selectPlayer(target);this.request(cmd)}
  }
 }
 ui('duelCancel').onclick=()=>arena.request('cancel')
@@ -2618,7 +2630,7 @@ const sharedWorld={
    duel.reset()
    this.solo=enemies.map(({x,z,hp,returns,spawn})=>({x,z,hp,returns,max:spawn.hp}))
    duel.shared=this
-   say("Shared world · Tap loot to claim it. First pickup wins.")
+   say("Open PvP outside sanctuaries · Tap a player to attack. First loot pickup wins.")
   }
   const now=performance.now()
   this.due=Infinity

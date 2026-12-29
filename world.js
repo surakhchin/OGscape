@@ -648,7 +648,7 @@ export class Duel {
   return this.player.pk&&this.canTargetFrom(this.player)&&this.rival.hp>0&&!this.respawn
  }
  cast(kind,empowered=false){
-  if(!this.eligible()||!sharedFrontier(this.player,this.rival)||rangeDistance(this.player,this.rival)>this.spellReach)return this.notify('Enable PvP and approach your opponent within '+this.spellReach+' tiles.')
+  if(!this.eligible()||!sharedFrontier(this.player,this.rival)||rangeDistance(this.player,this.rival)>this.spellReach)return this.notify('Approach your opponent outside a sanctuary within '+this.spellReach+' tiles.')
   if(!empowered&&this.clock<this.cooldown)return this.notify('Spell recovering.')
   const cost=this.cost(kind)
   if(cost.some(([name,n])=>this.stock[name]<n)){
