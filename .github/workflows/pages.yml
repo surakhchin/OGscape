@@ -3,6 +3,9 @@ name: Deploy OGscape to GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
   workflow_dispatch:
 
 permissions:
