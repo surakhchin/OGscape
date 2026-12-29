@@ -142,6 +142,11 @@ summary{cursor:pointer}
 #radar{display:block;width:134px;height:134px}
 #preview{max-width:175px}
 #retreat{color:#ffcf69;font-weight:bold}
+#nameLabel{font:13px system-ui;color:#ffdb88;padding:4px}
+#playerName{width:100%;box-sizing:border-box;font:16px Georgia;color:white;background:#0f211e;border:1px solid #ad915b;border-radius:4px;margin-top:4px;padding:6px}
+#talk{float:right;pointer-events:auto;min-height:36px;margin-left:6px;color:#8fffe2}
+button.enemyTag.peer{pointer-events:auto;font: bold 13px Georgia;cursor:pointer}
+.peer .words{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(230px,65vw);white-space:normal;overflow-wrap:anywhere;background:#102521ef;color:#ffeb79;font:bold 16px Georgia;padding:5px 10px;border-radius:9px;pointer-events:none}
 #chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
 #bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}
 
@@ -292,6 +297,7 @@ summary{cursor:pointer}
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
  </button>
  <div id="settingsMenu" hidden>
+  <label id="nameLabel">Display name<input id="playerName" maxlength="16" placeholder="Player ID" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
   <button id="online" aria-pressed="false">Join multiplayer</button>
   <small id="netStats" hidden title="Last server round trip and updates sent this connection"></small>
   <button id="pk">Disable PvP</button>
@@ -335,7 +341,7 @@ summary{cursor:pointer}
 <div id="cameraZoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
 <div id="stick" role="group" aria-label="Drag to walk"><span></span></div>
 <div id="bubble" hidden></div>
-<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
+<footer><button id="talk" hidden>Chat</button><div id="retreat" aria-live="polite"></div><input enterkeyhint="send" id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module">
 const blocked=new Set(), key=(x,z)=>x+','+z
 // The atlas, ground meshes and pathfinder share these regional centers.
@@ -1472,17 +1478,27 @@ function advancePeer(a,dt){
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
 function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
- let socket, timer, enabled=false, retries=0
- function stop(){
+ let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
+ // Keep the scene through a brief transport interruption. A fresh roster
+ // always wins, including an empty one. Failed retries never extend the hold.
+ let expiry,hiddenTimer
+ function show(players){
+  clearTimeout(expiry)
+  expiry=undefined
+  render(players)
+ }
+ function stop(recovering=false){
   clearTimeout(timer)
   const old=socket
+  pendingChat=undefined
   socket=null
   old?.close()
   measure(null)
-  render([])
+  if(!recovering)show([])
+  else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
-  stop()
+  stop(retries<3)
   if(++retries>3){
    enabled=false
    status('Retry multiplayer',false)
@@ -1516,10 +1532,14 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    const look=appearance()
    const kit=look?.kit!==lastLook?.kit?look?.kit:undefined
    const clip=newAttack()?.clip
+   const name=look?.name!==lastLook?.name?look?.name:undefined
+   const chat=pendingChat
+   pendingChat=undefined
+   if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
-    kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
+    name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
    if(ws!==socket||waiting)return
@@ -1532,9 +1552,9 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
-   const changed=look&&(look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
+   const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   if(moved||changed||elapsed>=15000)sync()
+   if(pendingChat||moved||changed||elapsed>=15000)sync()
    else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
@@ -1563,7 +1583,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
      clearTimeout(timer)
      poll()
     }
-    render(msg.players)
+    show(msg.players)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
@@ -1576,14 +1596,33 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   }
  }
  return {
+  speak(text){
+   if(!enabled)return 'local'
+   if(socket?.readyState!==1)return 'connecting'
+   if(pendingChat||Date.now()<nextChat)return 'busy'
+   pendingChat=text
+   return 'queued'
+  },
   toggle(){
+   clearTimeout(hiddenTimer)
    enabled=!enabled
    retries=0
    if(enabled)start()
    else {stop();status('Join multiplayer',false)}
   },
-  suspend(){stop()},
-  resume(){if(enabled&&!socket){clearTimeout(timer);start()}}
+  suspend(){
+   clearTimeout(hiddenTimer)
+   stop()
+  },
+  // Brief app switches and notification overlays should not churn player IDs.
+  hide(){
+   clearTimeout(hiddenTimer)
+   if(enabled)hiddenTimer=setTimeout(()=>stop(),3000)
+  },
+  resume(){
+   clearTimeout(hiddenTimer)
+   if(enabled&&!socket){clearTimeout(timer);start()}
+  }
  }
 }
 const ui=id=>document.getElementById(id)
@@ -1628,7 +1667,7 @@ function say(message,tone){
  line.textContent=message
  if(tone==='upgrade')line.className='upgrade'
  else if(tone==='warning')line.className='warning'
- else if(message.startsWith('You · '))line.className='speech'
+ else if(tone==='speech'||message.startsWith('You · '))line.className='speech'
  if(!log.children.length)log.textContent=''
  log.append(line)
  if(log.children.length>5)log.children[0].remove()
@@ -1675,11 +1714,11 @@ onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
  if(ui('resetDialog').open)return
  if(e.key==='Escape')showSettings(false)
- if(e.key==='Enter'&&e.target.matches('#settings button'))return
+ if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
  if(ui('atlas').open||ui('chest').open)return
  if(e.key==='Enter'&&!e.repeat){
-  e.preventDefault();keys.clear();chatLine.hidden=false;chatLine.focus();return
+  e.preventDefault();openChat();return
  }
  const slot=pinned[['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code)]
  const direct={KeyQ:0,KeyE:1,KeyR:2,F1:0,F2:1,F3:2}[e.code]
@@ -3567,12 +3606,34 @@ function steerPlayer(){
  }
 }
 const chatLine=ui('chatLine'),bubble=ui('bubble')
-let bubbleTimer
+const nameInput=ui('playerName'),talk=ui('talk')
+const cleanName=value=>value.replace(/[^a-zA-Z0-9_ -]/g,'').replace(/^[ -]+/,'').trim().slice(0,16).trim()
+let displayName='',bubbleTimer
+try{displayName=cleanName(localStorage.getItem('ogscape.name')||'')}catch{}
+nameInput.value=displayName
+nameInput.onkeydown=e=>{if(e.key==='Enter')nameInput.blur()}
+nameInput.onchange=()=>{
+ displayName=nameInput.value=cleanName(nameInput.value)
+ try{localStorage.setItem('ogscape.name',displayName)}catch{}
+}
+function openChat(who){
+ keys.clear()
+ if(who&&!chatLine.value)chatLine.value='@'+who+' '
+ chatLine.hidden=false
+ chatLine.focus()
+}
+talk.onclick=()=>openChat()
+chatLine.onblur=()=>{chatLine.hidden=true}
 chatLine.onkeydown=e=>{
  if(e.key!=='Enter'&&e.key!=='Escape'||e.isComposing)return
  e.stopPropagation();e.preventDefault()
- const msg=chatLine.value.trim()
+ const msg=chatLine.value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu,'').trim()
  if(e.key==='Enter'&&msg){
+  const result=network.speak(msg)
+  if(result==='busy'||result==='connecting'){
+   say(result==='busy'?'Wait a moment before speaking again.':'Connecting… try again shortly.','warning')
+   return
+  }
   bubble.textContent=msg;bubble.hidden=false;say('You · '+msg)
   clearTimeout(bubbleTimer)
   bubbleTimer=setTimeout(()=>bubble.hidden=true,4500)
@@ -3833,7 +3894,7 @@ function pose(a,now,dt){
 function publicAppearance(){
  const slots=[duel.weapon,duel.shield&&'Shield',...Object.keys(duel.armor).filter(slot=>duel.armor[slot])]
  const kit=slots.filter(Boolean).map(slot=>duel.fitted[slot]||slot).join('|')
- return {kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
+ return {name:displayName,kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
 }
 function visitorOutfit(kit){
  const outfit={armor:{Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false},fitted:{},shield:false,weapon:null}
@@ -3868,7 +3929,14 @@ function showVisitors(players){
    a=actor(x,0x199e88,false)
    a.kit=createKit(a)
    a.model.position.set(x,.1,z)
-   a.label=document.createElement('div')
+   a.label=document.createElement('button')
+   a.caption=document.createElement('span')
+   a.words=document.createElement('span')
+   a.words.className='words'
+   a.words.hidden=true
+   a.label.append(a.caption,a.words)
+   a.label.title='Mention in nearby chat'
+   a.label.onclick=()=>openChat(a.name)
    a.label.className='enemyTag peer'
    a.label.hidden=true
    document.body.append(a.label)
@@ -3880,8 +3948,17 @@ function showVisitors(players){
    a.outfit=visitorOutfit(kit)
    a.kit.updateKit(a.outfit)
   }
-  const caption='Player '+id.slice(0,4).toUpperCase()+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
-  if(a.label.textContent!==caption)a.label.textContent=caption
+  a.name=player.name||'Player '+id.slice(0,4).toUpperCase()
+  const speech=player.speech
+  if(speech&&speech.seq!==a.lastSpeech){
+   a.lastSpeech=speech.seq
+   a.words.textContent=speech.text
+   a.words.hidden=false
+   a.hideWords=performance.now()+4500
+   say(a.name+' · '+speech.text,'speech')
+  }
+  const caption=a.name+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
+  if(a.caption.textContent!==caption)a.caption.textContent=caption
   if(attack&&attack.seq!==a.lastAttack&&Object.hasOwn(clips,attack.clip)){
    a.lastAttack=attack.seq
    a.clip=attack.clip
@@ -3893,6 +3970,8 @@ function showVisitors(players){
 }
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
+ talk.hidden=!enabled
+ chatLine.placeholder=enabled?'Nearby chat · Everyone nearby can read this':'Enter to speak · Esc to cancel'
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
 },undefined,()=>path,publicAppearance,(ms,count)=>{
@@ -3903,7 +3982,7 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)
-document.addEventListener('visibilitychange',()=>document.hidden?network.suspend():network.resume())
+document.addEventListener('visibilitychange',()=>document.hidden?network.hide():network.resume())
 
 say('Travel to the market or copper quarry, or press M for the world map.')
 tick();setInterval(tick,200)
@@ -3921,6 +4000,7 @@ renderer.setAnimationLoop(()=>{
  camera.position.set(pos.x+Math.sin(view.yaw)*radius,.65+zoom*Math.sin(view.pitch),pos.z+Math.cos(view.yaw)*radius)
  camera.lookAt(pos.x,.65,pos.z);camera.updateMatrixWorld()
  for(const a of visitors.values()){
+  if(!a.words.hidden&&now>=a.hideWords)a.words.hidden=true
   pose(a,now,dt)
   const same=a.x===hero.x&&a.z===hero.z
   project(a.label,a.model.position,same?3.65:2.36)

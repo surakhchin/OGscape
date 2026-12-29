@@ -31,6 +31,12 @@ export async function changeRoom(db, table, room, caller, move, send){
     }
     const current=move&&{...move,socket:caller,until:now+35,kit:move.kit??previous?.kit}
     if(current){
+      current.name=move.name??previous?.name
+      const time=Date.now()
+      if(move.chat&&!(previous?.speech?.until>time+3000)){
+        current.speech={text:move.chat.trim(),seq:move.seq,until:time+4500}
+      }else if(previous?.speech?.until>time)current.speech=previous.speech
+      delete current.chat
       // Retain a short-lived animation ID across overlapping snapshots.
       if(move.clip)current.attack={seq:move.seq,clip:move.clip,until:Date.now()+900}
       else if(previous?.attack?.until>Date.now())current.attack=previous.attack
@@ -56,14 +62,15 @@ export async function changeRoom(db, table, room, caller, move, send){
     const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z||
       previous.heading!==current.heading||previous.steps!==current.steps||
       previous.kit!==current.kit||previous.level!==current.level||previous.hp!==current.hp||
-      previous.max!==current.max||!!move.clip
+      previous.max!==current.max||!!move.clip||previous.name!==current.name||current.speech?.seq===move.seq
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
       if(!self&&(!recipient.push||!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
-        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack})=>({
+        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech})=>({
           id,x,z,heading,steps,seq,kit,hp,max,level,
+          name,speech:speech?.until>Date.now()?{text:speech.text,seq:speech.seq}:undefined,
           attack:attack?.until>Date.now()?{clip:attack.clip,seq:attack.seq}:undefined
         }))
       try{

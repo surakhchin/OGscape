@@ -91,17 +91,27 @@ export function advancePeer(a,dt){
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
 export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
- let socket, timer, enabled=false, retries=0
- function stop(){
+ let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
+ // Keep the scene through a brief transport interruption. A fresh roster
+ // always wins, including an empty one. Failed retries never extend the hold.
+ let expiry,hiddenTimer
+ function show(players){
+  clearTimeout(expiry)
+  expiry=undefined
+  render(players)
+ }
+ function stop(recovering=false){
   clearTimeout(timer)
   const old=socket
+  pendingChat=undefined
   socket=null
   old?.close()
   measure(null)
-  render([])
+  if(!recovering)show([])
+  else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
-  stop()
+  stop(retries<3)
   if(++retries>3){
    enabled=false
    status('Retry multiplayer',false)
@@ -135,10 +145,14 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    const look=appearance()
    const kit=look?.kit!==lastLook?.kit?look?.kit:undefined
    const clip=newAttack()?.clip
+   const name=look?.name!==lastLook?.name?look?.name:undefined
+   const chat=pendingChat
+   pendingChat=undefined
+   if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
-    kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
+    name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
    if(ws!==socket||waiting)return
@@ -151,9 +165,9 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
-   const changed=look&&(look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
+   const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   if(moved||changed||elapsed>=15000)sync()
+   if(pendingChat||moved||changed||elapsed>=15000)sync()
    else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
@@ -182,7 +196,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      clearTimeout(timer)
      poll()
     }
-    render(msg.players)
+    show(msg.players)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
@@ -195,13 +209,32 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   }
  }
  return {
+  speak(text){
+   if(!enabled)return 'local'
+   if(socket?.readyState!==1)return 'connecting'
+   if(pendingChat||Date.now()<nextChat)return 'busy'
+   pendingChat=text
+   return 'queued'
+  },
   toggle(){
+   clearTimeout(hiddenTimer)
    enabled=!enabled
    retries=0
    if(enabled)start()
    else {stop();status('Join multiplayer',false)}
   },
-  suspend(){stop()},
-  resume(){if(enabled&&!socket){clearTimeout(timer);start()}}
+  suspend(){
+   clearTimeout(hiddenTimer)
+   stop()
+  },
+  // Brief app switches and notification overlays should not churn player IDs.
+  hide(){
+   clearTimeout(hiddenTimer)
+   if(enabled)hiddenTimer=setTimeout(()=>stop(),3000)
+  },
+  resume(){
+   clearTimeout(hiddenTimer)
+   if(enabled&&!socket){clearTimeout(timer);start()}
+  }
  }
 }

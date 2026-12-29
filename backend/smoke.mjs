@@ -46,6 +46,7 @@ async function join(){
     await delay(250)
     const result=waitFor(ws,'message')
     ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,
+      name:seq===1?'Traveler':undefined,chat:x===-6?'Hello!':undefined,
       kit:seq===1?'Rune storm staff|Cloak':undefined,hp:18,max:20,level:2,
       clip:x===-6?'Bolt':undefined,steps:x===-6?'WN':'',heading:-1.5,push:ws===sockets[1]}))
     const msg=JSON.parse((await result).data)
@@ -83,8 +84,8 @@ try{
   if(seen[0]?.x!==-4||update.action!=='world'||update.seq!==undefined||
      moved?.id!==first.id||moved.x!==-6||moved.heading!==-1.5||moved.steps!=='WN'||
      moved.kit!=='Rune storm staff|Cloak'||moved.hp!==18||moved.level!==2||
-     moved.attack?.clip!=='Bolt')throw Error('Movement push failed: '+event.data.slice(0,300))
-  console.log('Two-player WebSocket movement, equipment and attack passed')
+     moved.name!=='Traveler'||moved.speech?.text!=='Hello!'||moved.attack?.clip!=='Bolt')throw Error('Movement push failed: '+event.data.slice(0,300))
+  console.log('Two-player WebSocket movement, equipment, attack and chat passed')
 }finally{
   for(const ws of sockets)ws.close()
 }

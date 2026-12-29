@@ -28,7 +28,9 @@ export function createHandler(db, gateway, table) {
       case 'sync': {
         let data
         try { data = JSON.parse(body) } catch { return {statusCode:400} }
-        const {x,z,seq,room='world',heading,steps='',kit,clip,hp,max,level} = data ?? {}
+        const {x,z,seq,room='world',heading,steps='',kit,clip,hp,max,level,name,chat} = data ?? {}
+        if(name!==undefined&&(typeof name!=='string'||!/^([a-zA-Z0-9_][a-zA-Z0-9_ -]{0,15})?$/.test(name)||name!==name.trim()))return {statusCode:400}
+        if(chat!==undefined&&(typeof chat!=='string'||!chat.trim()||chat.length>90||/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(chat)))return {statusCode:400}
         // Cosmetic hints only. No inventory, damage, or target data is accepted.
         if(kit!==undefined&&(typeof kit!=='string'||kit.length>160||!/^[a-zA-Z |\-]*$/.test(kit)))return {statusCode:400}
         if(clip!==undefined&&(typeof clip!=='string'||!/^[A-Za-z: ]{1,24}$/.test(clip)))return {statusCode:400}
@@ -55,7 +57,7 @@ export function createHandler(db, gateway, table) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,push:data.push===true},send)
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,name,chat,push:data.push===true},send)
         break
       }
       default:

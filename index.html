@@ -142,6 +142,11 @@ summary{cursor:pointer}
 #radar{display:block;width:134px;height:134px}
 #preview{max-width:175px}
 #retreat{color:#ffcf69;font-weight:bold}
+#nameLabel{font:13px system-ui;color:#ffdb88;padding:4px}
+#playerName{width:100%;box-sizing:border-box;font:16px Georgia;color:white;background:#0f211e;border:1px solid #ad915b;border-radius:4px;margin-top:4px;padding:6px}
+#talk{float:right;pointer-events:auto;min-height:36px;margin-left:6px;color:#8fffe2}
+button.enemyTag.peer{pointer-events:auto;font: bold 13px Georgia;cursor:pointer}
+.peer .words{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(230px,65vw);white-space:normal;overflow-wrap:anywhere;background:#102521ef;color:#ffeb79;font:bold 16px Georgia;padding:5px 10px;border-radius:9px;pointer-events:none}
 #chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
 #bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}
 
@@ -292,6 +297,7 @@ summary{cursor:pointer}
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
  </button>
  <div id="settingsMenu" hidden>
+  <label id="nameLabel">Display name<input id="playerName" maxlength="16" placeholder="Player ID" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
   <button id="online" aria-pressed="false">Join multiplayer</button>
   <small id="netStats" hidden title="Last server round trip and updates sent this connection"></small>
   <button id="pk">Disable PvP</button>
@@ -335,5 +341,5 @@ summary{cursor:pointer}
 <div id="cameraZoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
 <div id="stick" role="group" aria-label="Drag to walk"><span></span></div>
 <div id="bubble" hidden></div>
-<footer><div id="retreat" aria-live="polite"></div><input id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
+<footer><button id="talk" hidden>Chat</button><div id="retreat" aria-live="polite"></div><input enterkeyhint="send" id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module" src="./game.js"></script>

@@ -141,3 +141,27 @@ test('appearance persists across moves, changes while idle and clears on unequip
   }
   assert.equal(view().seq,6)
 })
+
+test('nearby speech is bounded, rate limited and separate from identity',async()=>{
+  const {messages,run,join}=setup()
+  await join('a',0)
+  await join('b',1)
+  await join('far',40)
+  messages.length=0
+  const send=(seq,fields)=>run('b','sync',{seq,x:1,z:0,push:true,...fields})
+  const view=()=>messages.filter(([id])=>id==='a').at(-1)[1].players[0]
+  await send(2,{name:'Oak',chat:'Hello!',id:'fake'})
+  assert.equal(view().name,'Oak')
+  assert.notEqual(view().id,'fake')
+  assert.deepEqual(view().speech,{text:'Hello!',seq:2})
+  await send(3,{chat:'spam',x:2})
+  assert.equal(view().speech.seq,2)
+  assert.equal(view().name,'Oak')
+  assert.equal(view().x,2)
+  await send(4,{name:''})
+  assert.equal(view().name,'')
+  assert.ok(!messages.some(([id])=>id==='far'))
+  for(const fields of [{name:'<bad>'},{chat:[]},{chat:'a'.repeat(91)},{chat:'a\nb'}]){
+    assert.equal((await send(5,fields)).statusCode,400)
+  }
+})

@@ -1269,12 +1269,21 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
  const response={data:JSON.stringify({action:'world',seq:1,players:[{id:'peer',x:3,z:2}]})}
  ws.onmessage(response)
  assert.equal(frames[0][0].id,'peer')
+ client.hide()
+ client.resume()
+ assert.equal(sockets.length,1)
  ws.onerror()
- assert.deepEqual(frames.at(-1),[])
+ assert.equal(frames.at(-1)[0].id,'peer')
  ws.onmessage(response)
- assert.deepEqual(frames.at(-1),[])
+ assert.equal(frames.length,1)
  client.resume()
  assert.equal(sockets.length,2)
+ sockets[1].onopen()
+ sockets[1].onmessage(response)
+ assert.equal(frames.length,2)
+ assert.equal(frames[1][0].id,'peer')
+ sockets[1].onmessage({data:JSON.stringify({action:'world',revision:2,players:[]})})
+ assert.deepEqual(frames.at(-1),[])
  client.toggle()
  assert.equal(sockets[1].readyState,3)
  assert.equal(states.at(-1),'Join multiplayer')
@@ -1396,6 +1405,17 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
   look.hp=12
   reply(3)
   assert.equal(sent[3].hp,12)
+  look.name='Oak'
+  reply(4)
+  assert.equal(sent[4].name,'Oak')
+  assert.equal(client.speak('Hello'),'queued')
+  assert.equal(client.speak('Again'),'busy')
+  reply(5)
+  assert.equal(sent[5].chat,'Hello')
+  assert.equal(sent[5].name,undefined)
+  hero.x=2
+  reply(6)
+  assert.equal(sent[6].chat,undefined)
  }finally{
   client.toggle()
   Date.now=original
@@ -1411,4 +1431,27 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
  assert.ok(Math.abs(pos.z-.25)<1e-6)
  advancePeer(peer,200)
  assert.ok(Math.abs(pos.z-1.25)<1e-6)
+}
+
+{
+ const original=[globalThis.setTimeout,globalThis.clearTimeout]
+ const timers=new Map(),frames=[]
+ globalThis.setTimeout=(fn,ms)=>{timers.set(fn,ms);return fn}
+ globalThis.clearTimeout=id=>timers.delete(id)
+ try{
+  const ws={readyState:1,send(){},close(){}}
+  const client=multiplayer({x:0,z:0},p=>frames.push(p),()=>{},()=>ws)
+  client.toggle()
+  ws.onopen()
+  ws.onmessage({data:JSON.stringify({action:'world',seq:1,players:[{id:'a'},{id:'b'}]})})
+  ws.onclose()
+  assert.equal(frames.at(-1).length,2)
+  const expire=[...timers].find(([,ms])=>ms===4000)[0]
+  expire()
+  assert.deepEqual(frames.at(-1),[])
+  client.toggle()
+  assert.equal(timers.size,0)
+ }finally{
+  [globalThis.setTimeout,globalThis.clearTimeout]=original
+ }
 }

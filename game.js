@@ -43,7 +43,7 @@ function say(message,tone){
  line.textContent=message
  if(tone==='upgrade')line.className='upgrade'
  else if(tone==='warning')line.className='warning'
- else if(message.startsWith('You · '))line.className='speech'
+ else if(tone==='speech'||message.startsWith('You · '))line.className='speech'
  if(!log.children.length)log.textContent=''
  log.append(line)
  if(log.children.length>5)log.children[0].remove()
@@ -90,11 +90,11 @@ onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
  if(ui('resetDialog').open)return
  if(e.key==='Escape')showSettings(false)
- if(e.key==='Enter'&&e.target.matches('#settings button'))return
+ if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
  if(ui('atlas').open||ui('chest').open)return
  if(e.key==='Enter'&&!e.repeat){
-  e.preventDefault();keys.clear();chatLine.hidden=false;chatLine.focus();return
+  e.preventDefault();openChat();return
  }
  const slot=pinned[['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code)]
  const direct={KeyQ:0,KeyE:1,KeyR:2,F1:0,F2:1,F3:2}[e.code]
@@ -1982,12 +1982,34 @@ function steerPlayer(){
  }
 }
 const chatLine=ui('chatLine'),bubble=ui('bubble')
-let bubbleTimer
+const nameInput=ui('playerName'),talk=ui('talk')
+const cleanName=value=>value.replace(/[^a-zA-Z0-9_ -]/g,'').replace(/^[ -]+/,'').trim().slice(0,16).trim()
+let displayName='',bubbleTimer
+try{displayName=cleanName(localStorage.getItem('ogscape.name')||'')}catch{}
+nameInput.value=displayName
+nameInput.onkeydown=e=>{if(e.key==='Enter')nameInput.blur()}
+nameInput.onchange=()=>{
+ displayName=nameInput.value=cleanName(nameInput.value)
+ try{localStorage.setItem('ogscape.name',displayName)}catch{}
+}
+function openChat(who){
+ keys.clear()
+ if(who&&!chatLine.value)chatLine.value='@'+who+' '
+ chatLine.hidden=false
+ chatLine.focus()
+}
+talk.onclick=()=>openChat()
+chatLine.onblur=()=>{chatLine.hidden=true}
 chatLine.onkeydown=e=>{
  if(e.key!=='Enter'&&e.key!=='Escape'||e.isComposing)return
  e.stopPropagation();e.preventDefault()
- const msg=chatLine.value.trim()
+ const msg=chatLine.value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu,'').trim()
  if(e.key==='Enter'&&msg){
+  const result=network.speak(msg)
+  if(result==='busy'||result==='connecting'){
+   say(result==='busy'?'Wait a moment before speaking again.':'Connecting… try again shortly.','warning')
+   return
+  }
   bubble.textContent=msg;bubble.hidden=false;say('You · '+msg)
   clearTimeout(bubbleTimer)
   bubbleTimer=setTimeout(()=>bubble.hidden=true,4500)
@@ -2248,7 +2270,7 @@ function pose(a,now,dt){
 function publicAppearance(){
  const slots=[duel.weapon,duel.shield&&'Shield',...Object.keys(duel.armor).filter(slot=>duel.armor[slot])]
  const kit=slots.filter(Boolean).map(slot=>duel.fitted[slot]||slot).join('|')
- return {kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
+ return {name:displayName,kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
 }
 function visitorOutfit(kit){
  const outfit={armor:{Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false},fitted:{},shield:false,weapon:null}
@@ -2283,7 +2305,14 @@ function showVisitors(players){
    a=actor(x,0x199e88,false)
    a.kit=createKit(a)
    a.model.position.set(x,.1,z)
-   a.label=document.createElement('div')
+   a.label=document.createElement('button')
+   a.caption=document.createElement('span')
+   a.words=document.createElement('span')
+   a.words.className='words'
+   a.words.hidden=true
+   a.label.append(a.caption,a.words)
+   a.label.title='Mention in nearby chat'
+   a.label.onclick=()=>openChat(a.name)
    a.label.className='enemyTag peer'
    a.label.hidden=true
    document.body.append(a.label)
@@ -2295,8 +2324,17 @@ function showVisitors(players){
    a.outfit=visitorOutfit(kit)
    a.kit.updateKit(a.outfit)
   }
-  const caption='Player '+id.slice(0,4).toUpperCase()+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
-  if(a.label.textContent!==caption)a.label.textContent=caption
+  a.name=player.name||'Player '+id.slice(0,4).toUpperCase()
+  const speech=player.speech
+  if(speech&&speech.seq!==a.lastSpeech){
+   a.lastSpeech=speech.seq
+   a.words.textContent=speech.text
+   a.words.hidden=false
+   a.hideWords=performance.now()+4500
+   say(a.name+' · '+speech.text,'speech')
+  }
+  const caption=a.name+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
+  if(a.caption.textContent!==caption)a.caption.textContent=caption
   if(attack&&attack.seq!==a.lastAttack&&Object.hasOwn(clips,attack.clip)){
    a.lastAttack=attack.seq
    a.clip=attack.clip
@@ -2308,6 +2346,8 @@ function showVisitors(players){
 }
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
+ talk.hidden=!enabled
+ chatLine.placeholder=enabled?'Nearby chat · Everyone nearby can read this':'Enter to speak · Esc to cancel'
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
 },undefined,()=>path,publicAppearance,(ms,count)=>{
@@ -2318,7 +2358,7 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)
-document.addEventListener('visibilitychange',()=>document.hidden?network.suspend():network.resume())
+document.addEventListener('visibilitychange',()=>document.hidden?network.hide():network.resume())
 
 say('Travel to the market or copper quarry, or press M for the world map.')
 tick();setInterval(tick,200)
@@ -2336,6 +2376,7 @@ renderer.setAnimationLoop(()=>{
  camera.position.set(pos.x+Math.sin(view.yaw)*radius,.65+zoom*Math.sin(view.pitch),pos.z+Math.cos(view.yaw)*radius)
  camera.lookAt(pos.x,.65,pos.z);camera.updateMatrixWorld()
  for(const a of visitors.values()){
+  if(!a.words.hidden&&now>=a.hideWords)a.words.hidden=true
   pose(a,now,dt)
   const same=a.x===hero.x&&a.z===hero.z
   project(a.label,a.model.position,same?3.65:2.36)
