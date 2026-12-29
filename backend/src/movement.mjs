@@ -78,10 +78,27 @@ export function requestWalk(p,old,move,scene,time){
 
 export function advanceWalk(p,roster,scene,time){
   if(!p.walk)return false
+  // Service time can exceed one step. Consume only elapsed deadlines on
+  // the existing route, checking collisions and combat at every tile.
+  let changed=false
+  for(let i=0;i<8&&p.walk;i++){
+    if(!advanceTile(p,roster,scene,time))break
+    changed=true
+  }
+  if(p.walk&&p.stepAt<=time)p.stepAt=time+stepMs
+  return changed
+}
+
+function advanceTile(p,roster,scene,time){
   const [dx,dz]=dirs[p.walk[0]]
   const next={x:p.x+dx,z:p.z+dz}
   const foe=roster.find(other=>other.id===p.bout?.foe)
   const locked=p.bout?.stage==='locked'
+  // A late wake can cover several steps. Don't run past a moving opponent.
+  if(p.bout?.stage==='chasing'&&p.bout.pursuing&&foe&&distance(p,foe)&&inRange(p,foe)){
+    stopWalk(p)
+    return true
+  }
   if(p.bout?.root>time||!validGoal(next)||spawns.some(([,,x,z],id)=>{
     const n=scene.npcs[id]??{x,z,hp:1}
     return n.hp&&!distance(n,next)
@@ -93,9 +110,7 @@ export function advanceWalk(p,roster,scene,time){
   }
   if(time<p.stepAt)return false
   Object.assign(p,next,{heading:Math.atan2(dx,dz),movedAt:time})
-  // Anchor the next deadline to the planned step. Otherwise each DynamoDB
-  // read adds its latency permanently. Never bank more than 40ms of lateness.
-  p.stepAt=Math.max(p.stepAt,time-40)+stepMs
+  p.stepAt+=stepMs
   p.walk=p.walk.slice(1)
   if(!p.walk)stopWalk(p)
   return true

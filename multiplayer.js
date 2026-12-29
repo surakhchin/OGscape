@@ -63,6 +63,18 @@ export function setPeerMotion(a,p){
  if(typeof p.preview==='string'){
   if(p.revision<=a.motionRevision)return
   a.motionRevision=p.revision
+  // Confirmations along the same route update logical tiles only. Keep the
+  // render cursor and stride untouched, even if several updates arrive at once.
+  const plan=a.routePlan
+  const index=plan&&plan.steps.length-p.preview.length
+  if(plan&&index>=plan.index&&plan.steps.endsWith(p.preview)&&
+     plan.tiles[index].x===p.x&&plan.tiles[index].z===p.z){
+   plan.index=index
+   a.walkRate=1
+   a.x=p.x;a.z=p.z
+   if(!p.preview)a.finalHeading=p.heading
+   return
+  }
   p={...p,steps:p.preview,seq:undefined}
  }else if(Number.isFinite(p.serverTime))return samplePeer(a,p)
  delete a.samples
@@ -80,6 +92,9 @@ export function setPeerMotion(a,p){
   x+=dx
   z+=dz
   next.push({x,z})
+ }
+ if(typeof p.preview==='string'){
+  a.routePlan={steps:p.preview,tiles:next.slice(),index:0}
  }
  // Preserve unvisited corners when the next confirmation is farther ahead.
  const pending=a.waypoints??[]

@@ -515,8 +515,10 @@ test('world ignores supplied origins and paths, moves on deadlines and pushes ra
   await sync(3,{walk:{x:21,z:0}})
   assert.equal(last('a').self.x,-4)
   assert.equal(last('b').players[0].x,-4)
-  assert.equal(last('b').players[0].preview,'EEE')
-  assert.equal(last('a').self.preview,'EEE')
+  const approved=JSON.parse(db.rows.get('room:world').roster.S).find(p=>p.socket==='a').walk
+  assert.ok(approved.length>20)
+  assert.equal(last('b').players[0].preview,approved)
+  assert.equal(last('a').self.preview,approved)
   assert.equal(events.length,1)
   let now=last('a').serverTime
   const push=(id,msg)=>messages.push([id,msg])
@@ -632,4 +634,25 @@ test('reconnect before delayed disconnect transfers one player and rejects stale
   await run('old','$disconnect')
   const roster=JSON.parse(db.rows.get('room:world').roster.S)
   assert.deepEqual(roster.map(p=>[p.socket,p.x]),[['new',-4]])
+})
+
+test('delayed movement wakes consume elapsed steps without crossing an obstacle or a PvP target',()=>{
+  const scene={npcs:{}}
+  const p={x:-5,z:0,walk:'EEEEEEEE',stepAt:1000}
+  assert.ok(advanceWalk(p,[p],scene,1800))
+  assert.equal(p.x,0)
+  assert.equal(p.stepAt,2000)
+  assert.equal(advanceWalk(p,[p],scene,1999),false)
+  scene.npcs[0]={x:2,z:0,hp:5}
+  advanceWalk(p,[p],scene,2600)
+  assert.equal(p.x,1)
+  assert.equal(p.walk,undefined)
+  const a={id:'a',x:6,z:0,walk:'EEEEEE',stepAt:1000,hp:90,profile:profile(),spent:{},
+    bout:{stage:'chasing',pursuing:true,foe:'b',until:10000}}
+  const b={id:'b',x:10,z:0,hp:90,profile:profile(),spent:{},bout:{stage:'chasing',foe:'a',until:10000}}
+  advanceWalk(a,[a,b],scene,2000)
+  assert.equal(a.x,9)
+  advancePvp([a,b],null,null,null,2,2000,()=>.5,true)
+  assert.equal(a.bout.stage,'locked')
+  assert.equal(b.bout.rounds,1)
 })

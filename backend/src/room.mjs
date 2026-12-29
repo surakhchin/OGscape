@@ -7,7 +7,7 @@ import {GetItemCommand, PutItemCommand} from '@aws-sdk/client-dynamodb'
 import {setTimeout as delay} from 'node:timers/promises'
 
 // Only server-routed steps are safe to preview. Never forward client guesses.
-const preview=p=>p.bout?.stage==='locked'?'':p.walk?.slice(0,3)??''
+const preview=p=>p.bout?.stage==='locked'?'':p.walk??''
 const nearby = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)<=24
 
 // A bounded roster fits in one item. A conditional write prevents concurrent

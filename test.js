@@ -1602,3 +1602,29 @@ for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow'
  assert.equal(sockets[2].data.resume,undefined)
  network.toggle()
 }
+
+// Five tiles between confirmations, with turns and reordered duplicates.
+// Keeping the final tile correct is insufficient if the renderer pauses.
+{
+ const actor={model:{position:{x:0,z:0}}}
+ const route='EEEEEEESSSSSSSSEEEEEEEENNNNNNN'
+ const tiles=[{x:0,z:0}]
+ for(const dir of route){
+  const {x,z}=tiles.at(-1)
+  tiles.push({x:x+Number(dir==='E'),z:z+Number(dir==='S')-Number(dir==='N')})
+ }
+ const confirm=i=>setPeerMotion(actor,{...tiles[i],revision:i+1,seq:2,preview:route.slice(i)})
+ confirm(1)
+ for(let frame=0;frame<360;frame++){
+  if(frame&&frame%60===0){
+   const i=frame/12+1
+   confirm(i)
+   confirm(i-1)
+  }
+  const moved=advancePeer(actor,1000/60)
+  assert.ok(Math.abs(moved-1/12)<1e-6,'uneven movement on frame '+frame)
+ }
+ confirm(30)
+ assert.ok(advancePeer(actor,100)<1e-6)
+ assert.deepEqual(actor.model.position,tiles.at(-1))
+}

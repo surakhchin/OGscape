@@ -1830,7 +1830,8 @@ function previewWalk(){
  if(!sharedWorld.controlled||!path.length||hero.dash||arena.active)return
  const first=path[0]
  if(distance(hero,first)!==1)return
- hero.waypoints=[first]
+ delete hero.routePlan
+ hero.waypoints=path.slice(0,3)
  hero.catchUp=0
  hero.walkRate=1
  hero.finalHeading=undefined
@@ -2592,7 +2593,10 @@ const arena={
   }
   const steps=route(hero,enemy,duel.reach,duel.reach===1?distance:rangeDistance,occupied)
   const next=steps?.[0]
-  if(next&&!safe(next))path=[next]
+  if(next&&!safe(next)){
+   const boundary=steps.findIndex(safe)
+   path=this.stage==='locked'?[next]:boundary<0?steps:steps.slice(0,boundary)
+  }
  },
  draw(){
   const bar=ui('duelBar'),action=ui('duelAction'),cancel=ui('duelCancel')
@@ -2756,6 +2760,7 @@ const sharedWorld={
   this.predicting=false
   delete hero.waypoints
   delete hero.motionRevision
+  delete hero.routePlan
   this.charge=undefined
   arena.leave()
   this.updateDrops([])

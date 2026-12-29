@@ -134,9 +134,18 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
   }
   if(automatic){
     for(const actor of roster){
-      if(actor.bout?.stage!=='locked')continue
+      if(!actor.bout)continue
       const opponent=find(actor.bout.foe)
-      if(opponent?.bout?.foe===actor.id)resolveRound(actor,opponent,revision,now,random,mark,end)
+      if(actor.bout.stage==='chasing'&&actor.bout.pursuing&&opponent&&
+         distance(actor,opponent)&&inRange(actor,opponent)){
+        for(const r of [actor,opponent]){
+          Object.assign(r.bout,{stage:'locked',next:now,rounds:0})
+          r.steps=''
+          delete r.walk
+          delete r.goal
+        }
+      }
+      if(actor.bout.stage==='locked'&&opponent?.bout?.foe===actor.id)resolveRound(actor,opponent,revision,now,random,mark,end)
     }
     return dirty
   }
