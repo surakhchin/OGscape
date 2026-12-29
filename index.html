@@ -29,6 +29,7 @@ button:disabled,select:disabled{opacity:.55}
 #settingsMenu,#resetDialog{background:#142322fa;color:#ffefd0;border:1px solid #ad915b;border-radius:8px;box-shadow:0 6px 20px #0006}
 #settingsMenu{position:absolute;top:50px;right:0;width:166px;padding:6px}
 #settingsMenu:not([hidden]){display:grid;gap:5px}
+#netStats{font:12px/1.4 system-ui;color:#9de6d6;text-align:center;font-variant-numeric:tabular-nums}
 #settingsMenu button,#resetDialog button{min-height:42px}
 #resetCharacter{color:#ffb2a3;border-color:#ad7062}
 #resetDialog{width:min(320px,80vw);padding:18px;line-height:1.45}
@@ -292,6 +293,7 @@ summary{cursor:pointer}
  </button>
  <div id="settingsMenu" hidden>
   <button id="online" aria-pressed="false">Join multiplayer</button>
+  <small id="netStats" hidden title="Last server round trip and updates sent this connection"></small>
   <button id="pk">Disable PvP</button>
   <button id="resetCharacter">Reset character</button>
  </div>

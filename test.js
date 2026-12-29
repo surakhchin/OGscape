@@ -1298,16 +1298,20 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
   now=end
  }
  try{
-  const hero={x:0,z:0},frames=[],sent=[]
+  const hero={x:0,z:0},frames=[],sent=[],measurements=[]
   const ws={readyState:1,close(){},send:data=>sent.push(JSON.parse(data))}
-  const client=multiplayer(hero,p=>frames.push(p),()=>{},()=>ws)
+  const client=multiplayer(hero,p=>frames.push(p),()=>{},()=>ws,undefined,undefined,
+   (ms,seq)=>measurements.push([ms,seq]))
   const receive=(revision,seq,x)=>ws.onmessage({data:JSON.stringify({
    action:'world',revision,seq,players:[{id:'peer',x,z:0}]
   })})
   client.toggle()
   ws.onopen()
   receive(2,undefined,2)
+  assert.deepEqual(measurements,[])
   receive(1,1,1)
+  assert.equal(measurements[0][1],1)
+  assert.ok(measurements[0][0]>=0)
   assert.equal(frames.at(-1)[0].x,2)
   advance(14999)
   assert.equal(sent.length,1)
@@ -1323,6 +1327,10 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
   advance(1000)
   assert.equal(sent.length,3)
   receive(4,3,2)
+  advance(501)
+  hero.x=3
+  advance(40)
+  assert.equal(sent.length,4)
   client.toggle()
   assert.equal(timer,null)
  }finally{
@@ -1392,4 +1400,15 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
   client.toggle()
   Date.now=original
  }
+}
+
+{
+ // Catch up to confirmed coordinates, then predict at walking speed.
+ const pos={x:0,z:0},peer={model:{position:pos}}
+ setPeerMotion(peer,{x:3,z:0,seq:1,steps:'SS'})
+ for(let i=0;i<4;i++)advancePeer(peer,100)
+ assert.equal(pos.x,3)
+ assert.ok(Math.abs(pos.z-.25)<1e-6)
+ advancePeer(peer,200)
+ assert.ok(Math.abs(pos.z-1.25)<1e-6)
 }

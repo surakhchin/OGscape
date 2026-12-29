@@ -29,6 +29,7 @@ button:disabled,select:disabled{opacity:.55}
 #settingsMenu,#resetDialog{background:#142322fa;color:#ffefd0;border:1px solid #ad915b;border-radius:8px;box-shadow:0 6px 20px #0006}
 #settingsMenu{position:absolute;top:50px;right:0;width:166px;padding:6px}
 #settingsMenu:not([hidden]){display:grid;gap:5px}
+#netStats{font:12px/1.4 system-ui;color:#9de6d6;text-align:center;font-variant-numeric:tabular-nums}
 #settingsMenu button,#resetDialog button{min-height:42px}
 #resetCharacter{color:#ffb2a3;border-color:#ad7062}
 #resetDialog{width:min(320px,80vw);padding:18px;line-height:1.45}
@@ -292,6 +293,7 @@ summary{cursor:pointer}
  </button>
  <div id="settingsMenu" hidden>
   <button id="online" aria-pressed="false">Join multiplayer</button>
+  <small id="netStats" hidden title="Last server round trip and updates sent this connection"></small>
   <button id="pk">Disable PvP</button>
   <button id="resetCharacter">Reset character</button>
  </div>
@@ -1434,12 +1436,15 @@ function setPeerMotion(a,p){
   pos.x=p.x
   pos.z=p.z
  }
- a.peerSpeed=next.length===1&&gap>1?Math.min(.012,gap/500):.005
+ // Catch up to confirmed positions without speeding through predicted turns.
+ // Otherwise a continuous path can retain the same backlog indefinitely.
+ a.catchUp=Math.max(0,next.length-(p.steps?.length??0))
+ a.peerSpeed=gap>1?Math.min(.012,Math.max(.005,gap/350)):.005
 }
 
 function advancePeer(a,dt){
  const pos=a.model.position
- let remaining=dt*a.peerSpeed,travel=0
+ let remaining=dt,travel=0
  while(a.waypoints.length){
   const target=a.waypoints[0]
   const dx=target.x-pos.x,dz=target.z-pos.z
@@ -1447,16 +1452,18 @@ function advancePeer(a,dt){
   if(distance>0){
    if(remaining<=0)break
    a.heading=Math.atan2(dx,dz)
-   const step=Math.min(remaining,distance)
+   const speed=a.catchUp>0?a.peerSpeed:.005
+   const step=Math.min(remaining*speed,distance)
    pos.x+=dx*step/distance
    pos.z+=dz*step/distance
-   remaining-=step
+   remaining-=step/speed
    travel+=step
    if(step<distance)break
   }
   pos.x=target.x
   pos.z=target.z
   a.waypoints.shift()
+  if(a.catchUp>0)a.catchUp--
  }
  if(!a.waypoints.length&&Number.isFinite(a.finalHeading))a.heading=a.finalHeading
  return travel
@@ -1464,13 +1471,14 @@ function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null){
+function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
  let socket, timer, enabled=false, retries=0
  function stop(){
   clearTimeout(timer)
   const old=socket
   socket=null
   old?.close()
+  measure(null)
   render([])
  }
  function retry(){
@@ -1488,7 +1496,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
-  let lastLook,lastAttack=hero.attackEvent
+  let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
    return event&&event!==lastAttack&&performance.now()-event.at<1000?event:undefined
@@ -1501,6 +1509,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    heading=hero.heading
    steps=previewSteps(hero,getPath())
    sent=Date.now()
+   startedAt=performance.now()
    waiting=true
    clearTimeout(timer)
    timer=setTimeout(retry,8000)
@@ -1514,13 +1523,19 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   }
   function poll(){
    if(ws!==socket||waiting)return
+   // Sleep through the rate limit, then check for input at 25 Hz locally.
+   // Never queue extra updates while a previous send is awaiting its reply.
+   const elapsed=Date.now()-sent
+   if(elapsed<moveInterval){
+    timer=setTimeout(poll,moveInterval-elapsed)
+    return
+   }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   const interval=moved||changed?moveInterval:15000
-   if(Date.now()-sent>=interval)sync()
-   else timer=setTimeout(poll,100)
+   if(moved||changed||elapsed>=15000)sync()
+   else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
   ws.onopen=sync
@@ -1543,10 +1558,16 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
     // Leave headroom on the shared 8 requests/sec sync route as the room fills.
     const budget=Math.ceil((msg.population??2)*1000/6)
     moveInterval=msg.players.length?Math.max(500,budget):4000
+    // A join push can end the four-second solo cooldown early.
+    if(!waiting){
+     clearTimeout(timer)
+     poll()
+    }
     render(msg.players)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
+    measure(Math.round(performance.now()-startedAt),seq)
     waiting=false
     clearTimeout(timer)
     retries=0
@@ -3874,7 +3895,11 @@ const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
-},undefined,()=>path,publicAppearance)
+},undefined,()=>path,publicAppearance,(ms,count)=>{
+ const stats=ui('netStats')
+ stats.hidden=ms===null
+ stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
+})
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

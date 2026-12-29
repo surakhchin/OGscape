@@ -2310,7 +2310,11 @@ const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
-},undefined,()=>path,publicAppearance)
+},undefined,()=>path,publicAppearance,(ms,count)=>{
+ const stats=ui('netStats')
+ stats.hidden=ms===null
+ stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
+})
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

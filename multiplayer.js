@@ -55,12 +55,15 @@ export function setPeerMotion(a,p){
   pos.x=p.x
   pos.z=p.z
  }
- a.peerSpeed=next.length===1&&gap>1?Math.min(.012,gap/500):.005
+ // Catch up to confirmed positions without speeding through predicted turns.
+ // Otherwise a continuous path can retain the same backlog indefinitely.
+ a.catchUp=Math.max(0,next.length-(p.steps?.length??0))
+ a.peerSpeed=gap>1?Math.min(.012,Math.max(.005,gap/350)):.005
 }
 
 export function advancePeer(a,dt){
  const pos=a.model.position
- let remaining=dt*a.peerSpeed,travel=0
+ let remaining=dt,travel=0
  while(a.waypoints.length){
   const target=a.waypoints[0]
   const dx=target.x-pos.x,dz=target.z-pos.z
@@ -68,16 +71,18 @@ export function advancePeer(a,dt){
   if(distance>0){
    if(remaining<=0)break
    a.heading=Math.atan2(dx,dz)
-   const step=Math.min(remaining,distance)
+   const speed=a.catchUp>0?a.peerSpeed:.005
+   const step=Math.min(remaining*speed,distance)
    pos.x+=dx*step/distance
    pos.z+=dz*step/distance
-   remaining-=step
+   remaining-=step/speed
    travel+=step
    if(step<distance)break
   }
   pos.x=target.x
   pos.z=target.z
   a.waypoints.shift()
+  if(a.catchUp>0)a.catchUp--
  }
  if(!a.waypoints.length&&Number.isFinite(a.finalHeading))a.heading=a.finalHeading
  return travel
@@ -85,13 +90,14 @@ export function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null){
+export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
  let socket, timer, enabled=false, retries=0
  function stop(){
   clearTimeout(timer)
   const old=socket
   socket=null
   old?.close()
+  measure(null)
   render([])
  }
  function retry(){
@@ -109,7 +115,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
-  let lastLook,lastAttack=hero.attackEvent
+  let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
    return event&&event!==lastAttack&&performance.now()-event.at<1000?event:undefined
@@ -122,6 +128,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    heading=hero.heading
    steps=previewSteps(hero,getPath())
    sent=Date.now()
+   startedAt=performance.now()
    waiting=true
    clearTimeout(timer)
    timer=setTimeout(retry,8000)
@@ -135,13 +142,19 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   }
   function poll(){
    if(ws!==socket||waiting)return
+   // Sleep through the rate limit, then check for input at 25 Hz locally.
+   // Never queue extra updates while a previous send is awaiting its reply.
+   const elapsed=Date.now()-sent
+   if(elapsed<moveInterval){
+    timer=setTimeout(poll,moveInterval-elapsed)
+    return
+   }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   const interval=moved||changed?moveInterval:15000
-   if(Date.now()-sent>=interval)sync()
-   else timer=setTimeout(poll,100)
+   if(moved||changed||elapsed>=15000)sync()
+   else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
   ws.onopen=sync
@@ -164,10 +177,16 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
     // Leave headroom on the shared 8 requests/sec sync route as the room fills.
     const budget=Math.ceil((msg.population??2)*1000/6)
     moveInterval=msg.players.length?Math.max(500,budget):4000
+    // A join push can end the four-second solo cooldown early.
+    if(!waiting){
+     clearTimeout(timer)
+     poll()
+    }
     render(msg.players)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
+    measure(Math.round(performance.now()-startedAt),seq)
     waiting=false
     clearTimeout(timer)
     retries=0
