@@ -280,7 +280,7 @@ test('Open attacks lock three rounds and support retreat and pursuit',async()=>{
   assert.equal(last('a').bout.rounds,1)
   const advance=()=>{
     const row=db.rows.get('room:'+fixture),players=JSON.parse(row.roster.S)
-    for(const p of players){p.bout.next=0;p.bout.reload=0}
+    for(const p of players){if(p.bout)p.bout.next=0;p.reload=0;p.stunned=0}
     row.roster.S=JSON.stringify(players)
   }
   await Promise.all([send('a'),send('b')])
@@ -297,14 +297,15 @@ test('Open attacks lock three rounds and support retreat and pursuit',async()=>{
   assert.equal(last('a').spent.Apple,1)
   assert.equal(last('a').bout.rounds,3)
   await send('a',{command:'retreat'})
-  assert.equal(last('b').bout.stage,'escaped')
-  await send('b',{command:'chase'})
-  assert.equal(last('b').bout.stage,'escaped')
+  assert.equal(last('b').bout,undefined)
+  const foe=last('a').id
+  await send('b',{command:'attack',target:foe})
+  assert.equal(last('b').bout,undefined)
   advance()
   await send('a',{},11)
-  await send('b',{command:'chase'})
-  assert.equal(last('a').bout.stage,'chasing')
-  await send('b',{},10)
+  await send('b',{command:'attack',target:foe})
+  assert.equal(last('b').bout,undefined)
+  await send('b',{command:'attack',target:foe},10)
   assert.equal(last('a').bout.stage,'locked')
   assert.equal(last('b').bout.rounds,1)
   await run('a','$disconnect')
@@ -336,7 +337,7 @@ test('PvP validates supplies and protects sanctuaries, resolves prayer, spells a
   act({mode:'Magic'})
   assert.equal(reduced,Math.floor(a.fx.damage/4))
   act({mode:'Magic',spell:'Root'})
-  assert.ok(b.bout.root>now)
+  assert.ok(b.root>now)
   b.hp=1
   a.kit='Dragon bazooka'
   act({mode:'Bow'})
@@ -376,8 +377,8 @@ test('open ranged combat hits immediately, but neither side can fire across sanc
       assert.equal(q.bout,undefined)
       assert.equal(p.spent.Arrows,undefined)
     }else{
-      assert.equal(p.bout.stage,'locked')
-      assert.equal(q.bout.rounds,1)
+      assert.equal(p.bout,undefined)
+      assert.equal(q.bout,undefined)
       assert.equal(p.spent.Arrows,1)
       assert.ok(q.hp<40)
       assert.equal(p.hp,40)
@@ -389,7 +390,7 @@ test('a defender can run to safety before melee contact',()=>{
   const p={id:'a',x:9,z:0,hp:40,max:40,level:10}
   const q={...p,id:'b',x:2,profile:profile({mode:'Bow'}),spent:{}}
   advancePvp([p,q],p,null,profile({command:'attack',target:'b'}),1,1000)
-  assert.equal(q.bout.stage,'chasing')
+  assert.equal(q.bout,undefined)
   const old=structuredClone(q)
   q.x=-2
   advancePvp([p,q],q,old,profile({mode:'Bow'}),2,2000)
@@ -647,12 +648,37 @@ test('delayed movement wakes consume elapsed steps without crossing an obstacle 
   advanceWalk(p,[p],scene,2600)
   assert.equal(p.x,1)
   assert.equal(p.walk,undefined)
-  const a={id:'a',x:6,z:0,walk:'EEEEEE',stepAt:1000,hp:90,profile:profile(),spent:{},
-    bout:{stage:'chasing',pursuing:true,foe:'b',until:10000}}
-  const b={id:'b',x:10,z:0,hp:90,profile:profile(),spent:{},bout:{stage:'chasing',foe:'a',until:10000}}
+  const a={id:'a',x:6,z:0,walk:'EEE',stepAt:1000,hp:90,level:10,profile:profile(),spent:{}}
+  const b={id:'b',x:10,z:0,hp:90,level:10,profile:profile(),spent:{}}
   advanceWalk(a,[a,b],scene,2000)
   assert.equal(a.x,9)
-  advancePvp([a,b],null,null,null,2,2000,()=>.5,true)
+  advancePvp([a,b],a,structuredClone(a),profile({command:'attack',target:'b'}),2,2000,()=>.5)
   assert.equal(a.bout.stage,'locked')
   assert.equal(b.bout.rounds,1)
+})
+
+test('Double Tap and Empower respect costs and cooldowns without forcing retaliation',()=>{
+  const a={id:'a',x:6,z:0,hp:90,max:90,level:10,kit:'Bow'}
+  const b={...a,id:'b',x:10,profile:profile(),spent:{}}
+  const fire=(time,extra={})=>advancePvp([a,b],a,structuredClone(a),
+    profile({command:'attack',target:'b',mode:'Bow',ability:'Bow',...extra}),time,time,()=>.5)
+  fire(1000)
+  assert.equal(a.fx.special,'Double Tap')
+  assert.equal(a.spent.Arrows,2)
+  assert.equal(b.hp,90-a.fx.damage-a.fx.second.damage)
+  const hp=b.hp
+  fire(1100)
+  assert.equal(b.hp,hp)
+  fire(2300)
+  assert.equal(a.spent.Arrows,3)
+  assert.equal(a.fx.special,undefined)
+  a.kit='Staff'
+  fire(2400,{mode:'Magic',ability:'Staff',spell:'Root'})
+  assert.equal(b.root,6400)
+  assert.equal(a.spent.Earth,2)
+  assert.ok(!a.bout&&!b.bout&&!b.fx)
+  const old=structuredClone(b)
+  b.hp=90
+  advancePvp([a,b],b,old,profile(),2500,2500)
+  assert.equal(b.hp,old.hp)
 })

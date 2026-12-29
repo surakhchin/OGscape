@@ -33,7 +33,7 @@ export function stopWalk(p){
 }
 
 // Only the previous committed tile is a valid origin, including on retries.
-export function requestWalk(p,old,move,scene,time){
+export function requestWalk(p,old,move,scene,time,peers=[]){
   p.x=old?.x??-5
   p.z=old?.z??0
   p.walk=old?.walk
@@ -44,14 +44,18 @@ export function requestWalk(p,old,move,scene,time){
   delete p.charge
   p.bout=old?.bout
   p.profile=old?.profile
-  if(!old||old.bout?.root>time)return stopWalk(p)
+  p.root=old?.root
+  if(!old||p.root>time||old.bout?.root>time)return stopWalk(p)
   const weapon=p.kit?.split('|')[0]
-  if(move.charge!==undefined&&!old.bout&&time>=p.chargeAt&&
-     move.hits?.some(h=>h.id===move.charge&&h.kind==='Melee'&&h.life===(scene.npcs[h.id]?.life??0))&&
+  const input=move.pvp
+  const rival=input?.enabled&&!(old.stunned>time)&&!(old.cooldowns?.['Steel sword']>time)&&input.command==='attack'&&input.mode==='Melee'&&input.ability==='Steel sword'&&
+    peers.find(q=>q.id===input.target&&q.profile?.enabled&&!q.bout&&q.hp&&sharedFrontier(p,q))
+  if((rival||move.charge!==undefined&&
+     move.hits?.some(h=>h.id===move.charge&&h.kind==='Melee'&&h.life===(scene.npcs[h.id]?.life??0)))&&!old.bout&&time>=p.chargeAt&&
      (weapon==='Steel sword'||catalog[weapon]?.slot==='Steel sword')){
     const id=move.charge
-    const [,,x,z]=spawns[id]
-    const enemy=scene.npcs[id]??{x,z,hp:1}
+    const [,,x,z]=spawns[id]??[]
+    const enemy=rival||(scene.npcs[id]??{x,z,hp:1})
     if(enemy.hp&&rangeDistance(p,enemy)<=chargeRange){
       const path=route(p,enemy,1,distance,obstacles(scene))
       const end=path?.at(-1)??p
@@ -94,12 +98,7 @@ function advanceTile(p,roster,scene,time){
   const next={x:p.x+dx,z:p.z+dz}
   const foe=roster.find(other=>other.id===p.bout?.foe)
   const locked=p.bout?.stage==='locked'
-  // A late wake can cover several steps. Don't run past a moving opponent.
-  if(p.bout?.stage==='chasing'&&p.bout.pursuing&&foe&&distance(p,foe)&&inRange(p,foe)){
-    stopWalk(p)
-    return true
-  }
-  if(p.bout?.root>time||!validGoal(next)||spawns.some(([,,x,z],id)=>{
+  if(p.root>time||p.bout?.root>time||!validGoal(next)||spawns.some(([,,x,z],id)=>{
     const n=scene.npcs[id]??{x,z,hp:1}
     return n.hp&&!distance(n,next)
   })||

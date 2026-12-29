@@ -52,8 +52,8 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       for(const p of before){
         if(!p.ticket||p===returning||peers.includes(p)||move&&p===previous)continue
         if(p.until+90<=now)continue
-        const {socket,ticket,id,x,z,until,stepAt,chargeAt,readyAt,spent,guard,hp,max,level}=p
-        parked.push({socket,ticket,id,x,z,until,stepAt,chargeAt,readyAt,spent,guard,hp,max,level,expires:now+90})
+        const {socket,ticket,id,x,z,until,stepAt,chargeAt,cooldowns,reload,root,rootGuard,weak,readyAt,spent,guard,hp,max,level}=p
+        parked.push({socket,ticket,id,x,z,until,stepAt,chargeAt,cooldowns,reload,root,rootGuard,weak,readyAt,spent,guard,hp,max,level,expires:now+90})
       }
     }
     const checkpoints=parked.filter(p=>p!==previous).slice(-16)
@@ -80,7 +80,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
     }
     const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
     const scene=JSON.parse(saved)
-    if(current&&controlled)requestWalk(current,previous,move,scene,time)
+    if(current&&controlled)requestWalk(current,previous,move,scene,time,peers)
     const roster=current?[...peers,current]:peers
     const at=worker?tick*stepMs:time
     const moved=[]

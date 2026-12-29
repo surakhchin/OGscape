@@ -289,10 +289,6 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 @media (any-pointer:coarse) and (max-width:560px){
  #atlas{top:112px;max-height:calc(100dvh - 124px)}
 }
-#duelBar:not([hidden]){display:flex;align-items:center;gap:5px;flex-wrap:wrap;pointer-events:auto;margin-bottom:4px}
-#duelTitle{font-weight:bold;color:#8fffe2;overflow-wrap:anywhere}
-#duelBar button{min-height:36px;padding:5px 9px}
-#duelAction{color:#ffe698;border-color:#cba153}
 </style>
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
@@ -347,5 +343,5 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 <div id="cameraZoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
 <div id="stick" role="group" aria-label="Drag to walk"><span></span></div>
 <div id="bubble" hidden></div>
-<footer><div id="duelBar" hidden><span id="duelTitle"></span><button id="duelAction"></button><button id="duelEat" hidden>Apple</button><button id="duelCancel" hidden>Cancel</button></div><button id="talk" hidden>Chat</button><div id="retreat" aria-live="polite"></div><input enterkeyhint="send" id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
+<footer><button id="talk" hidden>Chat</button><div id="retreat" aria-live="polite"></div><input enterkeyhint="send" id="chatLine" hidden maxlength="90" placeholder="Enter to speak · Esc to cancel" aria-label="Say something"><div id="log" role="log" aria-label="Recent chat and game messages">Loading Alderford…</div><small>Enter to chat · Click ground to walk · Click a rival to attack · Right-click for options · WASD / arrows camera · 1–4 gear · 5 backpack slot · Q/E/R or F1–F3 tabs · Scroll to zoom</small></footer>
 <script type="module" src="./game.js"></script>
