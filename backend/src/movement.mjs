@@ -93,7 +93,9 @@ export function advanceWalk(p,roster,scene,time){
   }
   if(time<p.stepAt)return false
   Object.assign(p,next,{heading:Math.atan2(dx,dz),movedAt:time})
-  p.stepAt=time+stepMs
+  // Anchor the next deadline to the planned step. Otherwise each DynamoDB
+  // read adds its latency permanently. Never bank more than 40ms of lateness.
+  p.stepAt=Math.max(p.stepAt,time-40)+stepMs
   p.walk=p.walk.slice(1)
   if(!p.walk)stopWalk(p)
   return true

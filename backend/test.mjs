@@ -505,7 +505,7 @@ test('world ignores supplied origins and paths, moves on deadlines and pushes ra
   await join('a',45)
   await join('b',30)
   const last=id=>messages.filter(([to])=>to===id).at(-1)[1]
-  assert.deepEqual(last('a').self,{x:-5,z:0,seq:1,goal:null})
+  assert.deepEqual(last('a').self,{preview:'',x:-5,z:0,seq:1,goal:null})
   const sync=(seq,extra)=>run('a','sync',{seq,x:45,z:0,steps:'EEEE',push:true,...extra})
   for(const walk of [{x:0,z:5},{x:-8,z:3},{x:51,z:0},{x:1.1,z:0},'bad']){
     assert.equal((await sync(2,{walk})).statusCode,400)
@@ -515,6 +515,8 @@ test('world ignores supplied origins and paths, moves on deadlines and pushes ra
   await sync(3,{walk:{x:21,z:0}})
   assert.equal(last('a').self.x,-4)
   assert.equal(last('b').players[0].x,-4)
+  assert.equal(last('b').players[0].preview,'EEE')
+  assert.equal(last('a').self.preview,'EEE')
   assert.equal(events.length,1)
   let now=last('a').serverTime
   const push=(id,msg)=>messages.push([id,msg])
@@ -536,7 +538,7 @@ test('world ignores supplied origins and paths, moves on deadlines and pushes ra
     assert.equal(wait,200)
     now+=wait
   }
-  assert.deepEqual(prev,{x:21,z:0,seq:3,goal:null})
+  assert.deepEqual(prev,{preview:'',x:21,z:0,seq:3,goal:null})
   assert.deepEqual(last('b').players,[])
   assert.equal(db.rows.get('room:world').lease,undefined)
 })
@@ -552,13 +554,13 @@ test('changing destinations cannot buy extra steps, cancellation fences delayed 
   await input(3,{x:-4,z:2})
   await input(4,{x:-4,z:3})
   assert.equal(events.length,1)
-  assert.deepEqual(messages.at(-1)[1].self,{x:-4,z:0,seq:4,goal:{x:-4,z:3}})
+  assert.deepEqual(messages.at(-1)[1].self,{preview:'SSS',x:-4,z:0,seq:4,goal:{x:-4,z:3}})
   now+=200
   await input(5,{x:-4,z:3})
   assert.equal(messages.at(-1)[1].self.z,1)
   await input(6,null)
   await input(5,{x:8,z:0})
-  assert.deepEqual(messages.at(-1)[1].self,{x:-4,z:1,seq:6,goal:null})
+  assert.deepEqual(messages.at(-1)[1].self,{preview:'',x:-4,z:1,seq:6,goal:null})
   assert.equal(db.rows.get('room:world').lease,undefined)
 })
 

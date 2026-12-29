@@ -1466,7 +1466,13 @@ function interpolatePeer(a,dt){
 }
 
 function setPeerMotion(a,p){
- if(Number.isFinite(p.serverTime))return samplePeer(a,p)
+ // A worker can confirm several tiles for one input sequence. Reconcile
+ // the visual path by room revision, leaving gameplay on confirmed x/z.
+ if(typeof p.preview==='string'){
+  if(p.revision<=a.motionRevision)return
+  a.motionRevision=p.revision
+  p={...p,steps:p.preview,seq:undefined}
+ }else if(Number.isFinite(p.serverTime))return samplePeer(a,p)
  delete a.samples
  // An unrelated player's update can carry this same snapshot again.
  if(p.seq!==undefined&&p.seq<=a.peerSeq)return
@@ -1499,6 +1505,14 @@ function setPeerMotion(a,p){
    }
   }
  }
+ if(typeof p.preview==='string'&&next.length){
+  // Estimate the distance to the confirmation along the remaining route.
+  // Ease down if the renderer is leading the server and up if it lags.
+  const remaining=next.length-1+Math.hypot(next[0].x-pos.x,next[0].z-pos.z)
+  const error=remaining-p.steps.length-1
+  const rate=1+Math.max(-.22,Math.min(.25,error*.16))
+  a.walkRate=p.steps.length ? .6*(a.walkRate??1)+.4*rate:1
+ }
  a.waypoints=next
  a.finalHeading=p.steps?undefined:p.heading
  // Reserve snapping for teleports. Catch up gradually after network jitter.
@@ -1523,7 +1537,7 @@ function advancePeer(a,dt){
   if(distance>0){
    if(remaining<=0)break
    a.heading=Math.atan2(dx,dz)
-   const speed=a.catchUp>0?a.peerSpeed:.005
+   const speed=a.walkRate!==undefined ? .005*a.walkRate : a.catchUp>0?a.peerSpeed:.005
    const step=Math.min(remaining*speed,distance)
    pos.x+=dx*step/distance
    pos.z+=dz*step/distance
@@ -1661,7 +1675,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
      moveInterval=combatInterval
      lastPosition=Date.now()
      const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
-     world.position(msg.self,accepted)
+     world.position(msg.self,accepted,version)
      if(accepted)lastGoal=msg.self.goal
      for(const peer of msg.players){
       peer.serverTime=msg.serverTime
@@ -3935,7 +3949,7 @@ function pose(a,now,dt){
  }
  let travel=0
  if(a.waypoints){
-  travel=advancePeer(a,dt)
+  if(!a.dash)travel=advancePeer(a,dt)
  }else{
   v.set(a.x,.1,a.z)
   const dist=pos.distanceTo(v)
@@ -4329,7 +4343,15 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
- position(state,accepted){
+ position(state,accepted,revision){
+  const now=performance.now()
+  netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
+  if(netTiming.walking&&distance(hero,state)){
+   netTiming.gap=Math.round(now-netTiming.tileAt)
+   netTiming.tileAt=now
+  }
+  if(!netTiming.walking&&state.goal)netTiming.tileAt=now
+  netTiming.walking=!!state.goal
   if(!this.controlled){
    stop()
    this.controlled=true
@@ -4337,6 +4359,9 @@ const sharedWorld={
   const moved=distance(hero,state)
   if(moved)face(hero,state)
   hero.x=state.x;hero.z=state.z
+  if(typeof state.preview==='string'){
+   setPeerMotion(hero,{...state,revision})
+  }
   if(accepted&&!state.goal){
    if(path.length&&distance(hero,path.at(-1)))interactionTarget=null
    path=[]
@@ -4442,6 +4467,8 @@ const sharedWorld={
  leave(){
   if(!duel.shared)return
   this.controlled=false
+  delete hero.waypoints
+  delete hero.motionRevision
   this.charge=undefined
   arena.leave()
   this.updateDrops([])
@@ -4459,6 +4486,7 @@ const sharedWorld={
   })
  }
 }
+const netTiming={since:performance.now(),frames:0}
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  talk.hidden=!enabled
@@ -4468,7 +4496,13 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
 },undefined,()=>path,publicAppearance,(ms,count)=>{
  const stats=ui('netStats')
  stats.hidden=ms===null
- stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
+ netTiming.rtt=ms
+ netTiming.count=count
+ if(ms===null){
+  netTiming.walking=false
+  netTiming.gap=netTiming.mode=undefined
+  stats.textContent=''
+ }
 },sharedWorld)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
@@ -4481,6 +4515,18 @@ let last=performance.now()
 renderer.setAnimationLoop(()=>{
  const now=performance.now(),dt=Math.min(100,now-last)
  last=now
+ netTiming.frames++
+ if(now-netTiming.since>=1000){
+  const fps=Math.round(netTiming.frames*1000/(now-netTiming.since))
+  netTiming.frames=0
+  netTiming.since=now
+  if(netTiming.rtt!=null){
+   const {mode,rtt,count,walking,tileAt,gap}=netTiming
+   const interval=walking?Math.max(gap||0,Math.round(now-tileAt)):gap
+   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent'+
+    (interval?' · '+interval+' ms between tiles':'')
+  }
+ }
  pose(hero,now,dt)
  for(const enemy of enemies)pose(enemy,now,dt)
  const pos=hero.model.position

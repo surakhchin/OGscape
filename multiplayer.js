@@ -58,7 +58,13 @@ function interpolatePeer(a,dt){
 }
 
 export function setPeerMotion(a,p){
- if(Number.isFinite(p.serverTime))return samplePeer(a,p)
+ // A worker can confirm several tiles for one input sequence. Reconcile
+ // the visual path by room revision, leaving gameplay on confirmed x/z.
+ if(typeof p.preview==='string'){
+  if(p.revision<=a.motionRevision)return
+  a.motionRevision=p.revision
+  p={...p,steps:p.preview,seq:undefined}
+ }else if(Number.isFinite(p.serverTime))return samplePeer(a,p)
  delete a.samples
  // An unrelated player's update can carry this same snapshot again.
  if(p.seq!==undefined&&p.seq<=a.peerSeq)return
@@ -91,6 +97,14 @@ export function setPeerMotion(a,p){
    }
   }
  }
+ if(typeof p.preview==='string'&&next.length){
+  // Estimate the distance to the confirmation along the remaining route.
+  // Ease down if the renderer is leading the server and up if it lags.
+  const remaining=next.length-1+Math.hypot(next[0].x-pos.x,next[0].z-pos.z)
+  const error=remaining-p.steps.length-1
+  const rate=1+Math.max(-.22,Math.min(.25,error*.16))
+  a.walkRate=p.steps.length ? .6*(a.walkRate??1)+.4*rate:1
+ }
  a.waypoints=next
  a.finalHeading=p.steps?undefined:p.heading
  // Reserve snapping for teleports. Catch up gradually after network jitter.
@@ -115,7 +129,7 @@ export function advancePeer(a,dt){
   if(distance>0){
    if(remaining<=0)break
    a.heading=Math.atan2(dx,dz)
-   const speed=a.catchUp>0?a.peerSpeed:.005
+   const speed=a.walkRate!==undefined ? .005*a.walkRate : a.catchUp>0?a.peerSpeed:.005
    const step=Math.min(remaining*speed,distance)
    pos.x+=dx*step/distance
    pos.z+=dz*step/distance
@@ -253,7 +267,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      moveInterval=combatInterval
      lastPosition=Date.now()
      const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
-     world.position(msg.self,accepted)
+     world.position(msg.self,accepted,version)
      if(accepted)lastGoal=msg.self.goal
      for(const peer of msg.players){
       peer.serverTime=msg.serverTime

@@ -1538,3 +1538,41 @@ for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow'
  sample(4,2600,-20,1)
  assert.equal(a.model.position.x,-20)
 }
+
+// Reproduce uneven Lambda/transport delivery at 60 FPS. The camera follows
+// this same render position. A correct final tile alone misses visible stalls.
+{
+ const actor={model:{position:{x:0,z:0}}}
+ let next=0,prev=0
+ for(let frame=0;frame<480;frame++){
+  const now=frame*1000/60
+  while(next<=30&&next*220+[0,80,10,110,15][next%5]<=now){
+   setPeerMotion(actor,{revision:next+1,seq:2,x:next,z:0,serverTime:1000+next*220,
+    preview:next?'E'.repeat(Math.min(3,30-next)):''})
+   next++
+  }
+  advancePeer(actor,1000/60)
+  const {x}=actor.model.position
+  if(prev>0&&prev<29.99)assert.ok(x>prev,'stalled or reversed at '+prev)
+  assert.ok(x-prev<.12,'jumped at '+prev)
+  prev=x
+ }
+ assert.equal(prev,30)
+}
+{
+ const a={model:{position:{x:0,z:0}}}
+ const sample=(revision,x,z,preview)=>setPeerMotion(a,{revision,seq:1,x,z,preview})
+ sample(1,1,0,'ES')
+ advancePeer(a,300)
+ assert.equal(a.x,1)
+ assert.equal(a.model.position.x,1.5)
+ sample(2,2,0,'S')
+ sample(1,1,0,'EEE')
+ advancePeer(a,2000)
+ assert.deepEqual(a.model.position,{x:2,z:1})
+ assert.equal(a.z,0)
+ assert.equal(advancePeer(a,2000),0)
+ sample(3,2,0,'')
+ advancePeer(a,500)
+ assert.deepEqual(a.model.position,{x:2,z:0})
+}

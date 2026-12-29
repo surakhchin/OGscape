@@ -6,6 +6,8 @@ import {encounter,view} from './encounters.mjs'
 import {GetItemCommand, PutItemCommand} from '@aws-sdk/client-dynamodb'
 import {setTimeout as delay} from 'node:timers/promises'
 
+// Only server-routed steps are safe to preview. Never forward client guesses.
+const preview=p=>p.bout?.stage==='locked'?'':p.walk?.slice(0,3)??''
 const nearby = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)<=24
 
 // A bounded roster fits in one item. A conditional write prevents concurrent
@@ -121,7 +123,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
     // Acknowledge the caller. Push only to observers entering, leaving or
     // watching the changed area. Never expose gateway connection IDs.
     const changed=!worker&&(!previous||!current||previous.x!==current.x||previous.z!==current.z||
-      previous.heading!==current.heading||previous.steps!==current.steps||
+      previous.walk!==current.walk||previous.heading!==current.heading||previous.steps!==current.steps||
       previous.kit!==current.kit||previous.level!==current.level||previous.hp!==current.hp||
       previous.max!==current.max||!!move.clip||current.shots?.seq===move.seq||previous.name!==current.name||current.speech?.seq===move.seq)
     await Promise.all(roster.map(async recipient=>{
@@ -130,12 +132,16 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       if(!self&&(!worker||before.length===roster.length)&&!updates.has(recipient.id)&&!roster.some(p=>updates.has(p.id)&&nearby(p,recipient))&&!changedTiles.some(t=>Math.hypot(t.x-recipient.x,t.z-recipient.z)<=48)&&(!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
-        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech,profile,fx,bout})=>({
-          pvp:profile?.enabled,dueling:bout?true:undefined,fx:fx?.until>time?fx:undefined,
-          id,x,z,heading,steps,seq,kit,hp,max,level,
-          name,speech:speech?.until>time?{text:speech.text,seq:speech.seq}:undefined,
-          attack:attack?.until>time?{clip:attack.clip,seq:attack.seq}:undefined
-        }))
+        .map(p=>{
+          const {id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech,profile,fx,bout}=p
+          return {
+            preview:controlled?preview(p):undefined,
+            pvp:profile?.enabled,dueling:bout?true:undefined,fx:fx?.until>time?fx:undefined,
+            id,x,z,heading,steps,seq,kit,hp,max,level,
+            name,speech:speech?.until>time?{text:speech.text,seq:speech.seq}:undefined,
+            attack:attack?.until>time?{clip:attack.clip,seq:attack.seq}:undefined
+          }
+        })
       // A long shot can enter view from beyond the player visibility radius.
       const volleys=[]
       for(const p of roster){
@@ -147,7 +153,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       }
       try{
         await send(recipient.socket,{action:'world',revision,tick,serverTime:time,
-          self:controlled?{x:recipient.x,z:recipient.z,seq:recipient.seq,goal:recipient.goal??null}:undefined,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
+          self:controlled?{preview:preview(recipient),x:recipient.x,z:recipient.z,seq:recipient.seq,goal:recipient.goal??null}:undefined,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

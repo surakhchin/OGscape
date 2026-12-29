@@ -2219,7 +2219,7 @@ function pose(a,now,dt){
  }
  let travel=0
  if(a.waypoints){
-  travel=advancePeer(a,dt)
+  if(!a.dash)travel=advancePeer(a,dt)
  }else{
   v.set(a.x,.1,a.z)
   const dist=pos.distanceTo(v)
@@ -2613,7 +2613,15 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
- position(state,accepted){
+ position(state,accepted,revision){
+  const now=performance.now()
+  netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
+  if(netTiming.walking&&distance(hero,state)){
+   netTiming.gap=Math.round(now-netTiming.tileAt)
+   netTiming.tileAt=now
+  }
+  if(!netTiming.walking&&state.goal)netTiming.tileAt=now
+  netTiming.walking=!!state.goal
   if(!this.controlled){
    stop()
    this.controlled=true
@@ -2621,6 +2629,9 @@ const sharedWorld={
   const moved=distance(hero,state)
   if(moved)face(hero,state)
   hero.x=state.x;hero.z=state.z
+  if(typeof state.preview==='string'){
+   setPeerMotion(hero,{...state,revision})
+  }
   if(accepted&&!state.goal){
    if(path.length&&distance(hero,path.at(-1)))interactionTarget=null
    path=[]
@@ -2726,6 +2737,8 @@ const sharedWorld={
  leave(){
   if(!duel.shared)return
   this.controlled=false
+  delete hero.waypoints
+  delete hero.motionRevision
   this.charge=undefined
   arena.leave()
   this.updateDrops([])
@@ -2743,6 +2756,7 @@ const sharedWorld={
   })
  }
 }
+const netTiming={since:performance.now(),frames:0}
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  talk.hidden=!enabled
@@ -2752,7 +2766,13 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
 },undefined,()=>path,publicAppearance,(ms,count)=>{
  const stats=ui('netStats')
  stats.hidden=ms===null
- stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
+ netTiming.rtt=ms
+ netTiming.count=count
+ if(ms===null){
+  netTiming.walking=false
+  netTiming.gap=netTiming.mode=undefined
+  stats.textContent=''
+ }
 },sharedWorld)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
@@ -2765,6 +2785,18 @@ let last=performance.now()
 renderer.setAnimationLoop(()=>{
  const now=performance.now(),dt=Math.min(100,now-last)
  last=now
+ netTiming.frames++
+ if(now-netTiming.since>=1000){
+  const fps=Math.round(netTiming.frames*1000/(now-netTiming.since))
+  netTiming.frames=0
+  netTiming.since=now
+  if(netTiming.rtt!=null){
+   const {mode,rtt,count,walking,tileAt,gap}=netTiming
+   const interval=walking?Math.max(gap||0,Math.round(now-tileAt)):gap
+   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent'+
+    (interval?' · '+interval+' ms between tiles':'')
+  }
+ }
  pose(hero,now,dt)
  for(const enemy of enemies)pose(enemy,now,dt)
  const pos=hero.model.position
