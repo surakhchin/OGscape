@@ -825,7 +825,7 @@ function animate(a,b,kind,damage,maximum,absorbed,special){
  if(empowered&&obj)obj.scale.setScalar(1.8)
  const start=now+(melee?0:release)+(special==='Double Tap'?190:0)
  const duration=charging?a.dash.duration:melee?release:rocket?560:bow?(style==='Long range'?510:280):420
- if(b!==hero&&damage>=b.hp)b.fallAt=start+duration
+ if(b!==hero&&!duel.shared&&damage>=b.hp)b.fallAt=start+duration
  effects.push({obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
 
 }
@@ -1774,6 +1774,10 @@ function interact(obj){
  }
  if(obj.kind==='storage'||obj.kind==='market')return openChest(obj)
  if(obj.kind==='loot'){
+  if(obj.sharedId){
+   if(lootLabels.has(obj))sharedWorld.claim=obj.sharedId
+   return
+  }
   if(duel.collect(obj)){
    lootLabels.get(obj).remove()
    lootLabels.delete(obj)
@@ -2017,7 +2021,7 @@ chatLine.onkeydown=e=>{
  chatLine.value='';chatLine.hidden=true;chatLine.blur()
 }
 function collectDrops(alive){
- if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
+ if(!duel.shared&&alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
  if(duel.ground.size){
   const pickup=duel.collectNearby()
   for(const pile of pickup.changed){
@@ -2344,6 +2348,117 @@ function showVisitors(players){
   setPeerMotion(a,player)
  }
 }
+// Keep online drops separate from the solo auto-pickup map. Only a private
+// receipt can add items, even when two players reach a pile together.
+const sharedPiles=new Map()
+const sharedWorld={
+ hits:[],due:Infinity,
+ hit(enemy,kind,damage){
+  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage})
+ },
+ following(){
+  return bot.aggro&&bot.hp&&(duel.alert||duel.locked||duel.escape)
+ },
+ dirty(){
+  return this.hits.length||this.swing||this.claim||performance.now()>=this.due||
+   this.following()&&(bot.x!==bot.serverX||bot.z!==bot.serverZ)
+ },
+ outgoing(){
+  if(!duel.shared)return
+  const claim=this.claim
+  this.claim=undefined
+  const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,swing:this.swing}:undefined
+  this.swing=undefined
+  return {follow,claim,hits:this.hits.length?this.hits.splice(0):undefined}
+ },
+ settle({hits=[],loot}){
+  for(const {id,kind,damage,kill} of hits){
+   duel.train(kind,damage)
+   say('You hit '+enemies[id].name+' for '+damage+'.')
+   if(kill){duel.wins++;say(enemies[id].name+' defeated. Tap the shared loot to collect it.')}
+  }
+  if(loot===null)say('That drop is gone or out of reach.')
+  if(loot){
+   const items=new Map(Object.entries(loot)),pile={items,reward:new Map(items)}
+   for(const [item,count] of items)duel.takeLoot(pile,item,count)
+   say('Picked up '+contents(pile)+'.')
+   refresh()
+  }
+ },
+ apply({npcs,drops},ack){
+  if(!duel.shared){
+   duel.reset()
+   this.solo=enemies.map(({x,z,hp,returns,spawn})=>({x,z,hp,returns,max:spawn.hp}))
+   duel.shared=this
+   say("Shared world · Tap loot to claim it. First pickup wins.")
+  }
+  const now=performance.now()
+  this.due=Infinity
+  const states=new Map(npcs.map(n=>[n.id,n]))
+  enemies.forEach((enemy,id)=>{
+   const [,,x,z,hp]=spawns[id]
+   const n=states.get(id)??{x,z,hp,life:0}
+   enemy.spawn.hp=hp
+   enemy.returns=0
+   enemy.bonus=0
+   if(!n.hp){
+    enemy.fallAt??=now
+    this.due=Math.min(this.due,now+n.wait)
+    if(enemy===bot&&enemy.hp){
+     if(duel.action||duel.locked)path=[]
+     duel.reset()
+    }
+   }
+   if(n.swing&&enemy.lastSwing!==n.swing.seq&&n.hp){
+    enemy.lastSwing=n.swing.seq
+    enemy.start=now
+    enemy.kind=n.swing.kind
+    enemy.clip=enemy.kind==='Melee'?'Melee:Controlled':enemy.kind==='Bow'?'Bow:Accurate':enemy.kind
+    face(enemy,n.swing)
+   }
+   // Other players can push a snapshot while our pathfinder is between sends.
+   if(!ack&&n.aggro&&enemy.aggro&&n.life===enemy.life){
+    enemy.hp=n.hp
+    return
+   }
+   if(n.x!==enemy.x||n.z!==enemy.z)face(enemy,n)
+   Object.assign(enemy,{x:n.x,z:n.z,serverX:n.x,serverZ:n.z,hp:n.hp,life:n.life,aggro:n.aggro})
+  })
+  this.updateDrops(drops,now)
+ },
+ updateDrops(drops,now){
+  const ids=new Set(drops.map(d=>d.id))
+  for(const [id,pile] of sharedPiles)if(!ids.has(id)){
+   lootLabels.get(pile)?.remove()
+   lootLabels.delete(pile)
+   sharedPiles.delete(id)
+   if(interactionTarget===pile)stop()
+  }
+  for(const d of drops){
+   this.due=Math.min(this.due,now+d.wait)
+   if(sharedPiles.has(d.id))continue
+   const pile={kind:'loot',sharedId:d.id,x:d.x,z:d.z,items:new Map(Object.entries(d.items))}
+   sharedPiles.set(d.id,pile)
+   showLoot(pile)
+  }
+ },
+ leave(){
+  if(!duel.shared)return
+  this.updateDrops([])
+  this.due=Infinity
+  this.hits=[]
+  this.swing=undefined
+  this.claim=undefined
+  duel.shared=null
+  duel.reset()
+  enemies.forEach((e,i)=>{
+   const {max,...saved}=this.solo[i]
+   Object.assign(e,saved,{aggro:false})
+   e.spawn.hp=max
+   duel.scaleEnemy(e)
+  })
+ }
+}
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  talk.hidden=!enabled
@@ -2354,7 +2469,7 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  const stats=ui('netStats')
  stats.hidden=ms===null
  stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
-})
+},sharedWorld)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

@@ -34,6 +34,15 @@ for (let attempt = 1; attempt <= 3; attempt++) {
 }
 
 // Exercise the public protocol in an isolated room, away from real players.
+class ServerError extends Error {}
+function decode(event){
+  const msg=JSON.parse(event.data)
+  if(msg?.message==='Internal server error'){
+    throw new ServerError('WebSocket internal server error, request ID '+msg.requestId)
+  }
+  return msg
+}
+async function verify(){
 const room='test-'+crypto.randomUUID()
 const sockets=[]
 async function join(){
@@ -41,21 +50,21 @@ async function join(){
   sockets.push(ws)
   await waitFor(ws,'open')
   let seq=0
-  return async x=>{
+  return async (x,extra)=>{
     // Stagger the two clients so each sends at most twice a second.
     await delay(250)
     const result=waitFor(ws,'message')
-    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,
+    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,...extra,
       name:seq===1?'Traveler':undefined,chat:x===-6?'Hello!':undefined,
       kit:seq===1?'Rune storm staff|Cloak':undefined,hp:18,max:20,level:2,
       clip:x===-6?'Bolt':undefined,steps:x===-6?'WN':'',heading:-1.5,push:ws===sockets[1]}))
-    const msg=JSON.parse((await result).data)
+    const msg=decode(await result)
     if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players)){
       const {action,seq:received,message,requestId,statusCode}=msg??{}
       throw Error('Expected world snapshot for client '+sockets.indexOf(ws)+
         ' seq '+seq+', got '+JSON.stringify({action,received,message,requestId,statusCode}).slice(0,500))
     }
-    return msg.players
+    return extra?msg:msg.players
   }
 }
 function waitFor(ws,type){
@@ -79,13 +88,36 @@ try{
   if(first?.x!==-5)throw Error('Missing peer')
   // B stays idle. Only a server push can deliver A's new position.
   const [event,seen]=await Promise.all([waitFor(sockets[1],'message'),a(-6)])
-  const update=JSON.parse(event.data)
+  const update=decode(event)
   const moved=update.players?.[0]
   if(seen[0]?.x!==-4||update.action!=='world'||update.seq!==undefined||
      moved?.id!==first.id||moved.x!==-6||moved.heading!==-1.5||moved.steps!=='WN'||
      moved.kit!=='Rune storm staff|Cloak'||moved.hp!==18||moved.level!==2||
      moved.name!=='Traveler'||moved.speech?.text!=='Hello!'||moved.attack?.clip!=='Bolt')throw Error('Movement push failed: '+event.data.slice(0,300))
   console.log('Two-player WebSocket movement, equipment, attack and chat passed')
+  const strike=damage=>({hits:[{id:0,life:0,kind:'Melee',damage}]})
+  const [watch]=await Promise.all([waitFor(sockets[1],'message'),a(4,strike(8))])
+  if(decode(watch).scene?.npcs[0]?.hp!==12)throw Error('Shared damage missing')
+  const kill=await b(6,strike(12))
+  const drop=kill.scene.drops[0]
+  if(!kill.receipt.hits[0]?.kill||!drop)throw Error('Missing shared kill')
+  const [removed,won]=await Promise.all([waitFor(sockets[1],'message'),a(4,{claim:drop.id})])
+  if(decode(removed).scene.drops.length||won.receipt.loot?.Coins!==30)throw Error('Shared pickup failed')
+  if((await b(6,{claim:drop.id})).receipt.loot!==null)throw Error('Duplicate loot')
+  console.log('Shared NPC damage, kill and exclusive loot passed')
 }finally{
   for(const ws of sockets)ws.close()
+}
+
+}
+
+// A failed send may already have committed its sequence. Restart both
+// connections in a new room so the entire exchange must pass together.
+try{
+  await verify()
+}catch(error){
+  if(!(error instanceof ServerError))throw error
+  console.warn(error.message+' — retrying once in a fresh room')
+  await delay(5000)
+  await verify()
 }

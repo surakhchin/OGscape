@@ -476,6 +476,21 @@ for(const [i,metal] of metals.entries()){
  add('bazooka','Bow','Bows',{type:'rocket',power:rank+8,reach:8,speed:-5,two:true})
  catalog[metal+' bazooka'].detail+=' · Unlimited rockets'
 }
+function rollGear(enemy,level,random=Math.random){
+  const dragon=enemy.role==='dragon'
+  if(!dragon&&(!['duelist','mage','bandit','wraith'].includes(enemy.role)||random()>=.45))return
+  const offset=Math.max(0,level-10)
+  const rank=dragon?Math.min(7,6+Math.floor(random()*2+offset/10)):
+   Math.min(6,1+Math.floor(danger(enemy.spawn||enemy)/2+offset/5+random()*2))
+  // Reserve one in four dragon drops for swords, keeping the regular pool intact.
+  if(dragon&&random()<.25){
+   const swords=['shortsword','longsword','scimitar','two-handed sword']
+   return metals[rank-1]+' '+swords[Math.floor(random()*swords.length)]
+  }
+  const armor=random()<.6
+  const pool=Object.values(catalog).filter(s=>s.rank===rank&&(s.category==='Armor')===armor)
+  return pool[Math.floor(random()*pool.length)].name
+ }
 class Duel {
  constructor(player,rival,notify,animate,random=Math.random){
   Object.assign(this,{player,rival,notify,animate,random,style:'Controlled',food:3,wins:0,clock:0})
@@ -672,7 +687,7 @@ class Duel {
   }
  }
  scaleEnemy(enemy){
-  if(!enemy.spawn)return
+  if(this.shared||!enemy.spawn)return
   const extra=Math.max(0,this.characterLevel-10)
   const old=enemy.spawn.hp
   enemy.baseHP??=old
@@ -680,21 +695,7 @@ class Duel {
   if(enemy.hp)enemy.hp+=enemy.spawn.hp-old
   enemy.bonus=Math.floor(extra/4)
  }
- rollGear(enemy){
-  const dragon=enemy.role==='dragon'
-  if(!dragon&&(!['duelist','mage','bandit','wraith'].includes(enemy.role)||this.random()>=.45))return
-  const offset=Math.max(0,this.characterLevel-10)
-  const rank=dragon?Math.min(7,6+Math.floor(this.random()*2+offset/10)):
-   Math.min(6,1+Math.floor(danger(enemy.spawn||enemy)/2+offset/5+this.random()*2))
-  // Reserve one in four dragon drops for swords, keeping the regular pool intact.
-  if(dragon&&this.random()<.25){
-   const swords=['shortsword','longsword','scimitar','two-handed sword']
-   return metals[rank-1]+' '+swords[Math.floor(this.random()*swords.length)]
-  }
-  const armor=this.random()<.6
-  const pool=Object.values(catalog).filter(s=>s.rank===rank&&(s.category==='Armor')===armor)
-  return pool[Math.floor(this.random()*pool.length)].name
- }
+ rollGear(enemy){return rollGear(enemy,this.characterLevel,this.random)}
  get maxHP(){return 18+2*this.level('Hitpoints')}
  tier(skill){return [11,13,16].filter(min=>this.level(skill)>=min).length}
  gearName(item){
@@ -1155,6 +1156,7 @@ class Duel {
   return true
  }
  strike(from,kind,damage,maximum=0,special=''){
+  if(this.shared&&from!==this.player&&!from.aggro)return
   let absorbed=0
   if(from!==this.player){
    const type=kind==='Melee'?'Melee':kind==='Bow'?'Range':'Magic'
@@ -1165,6 +1167,14 @@ class Duel {
    damage-=absorbed
   }
   const to=from===this.player?this.rival:this.player
+  if(this.shared){
+   if(from===this.player){
+    this.shared.hit(to,kind,damage)
+    this.animate(from,to,kind,damage,damage>0&&damage===maximum,absorbed,special)
+    return
+   }
+   this.shared.swing=kind
+  }
   if(from===this.player)this.train(kind,Math.min(to.hp,damage))
   this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed,special)
   to.hp=Math.max(0,to.hp-damage)
@@ -1188,7 +1198,7 @@ class Duel {
   }else{
    this.food=Math.floor(this.food/2)
    Object.assign(this.player,{x:-5,z:0,hp:this.maxHP})
-   Object.assign(this.rival,this.rival.spawn||{x:5,z:0,hp:20})
+   if(!this.shared)Object.assign(this.rival,this.rival.spawn||{x:5,z:0,hp:20})
    this.notify('Defeated. You lost half your apples, rounded up.')
   }
  }
@@ -1221,7 +1231,7 @@ class Duel {
   this.tryOpener()
   if(!this.eligible()){this.alert=false;return}
   if(this.locked){
-   if((!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
+   if((!this.shared||b.aggro)&&(!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
     this.locked=false;this.fled=true;this.action=null;this.escape=t+15
     this.notify(this.name+' fled! Click to pursue.')
    }else{
@@ -1239,8 +1249,8 @@ class Duel {
     if(step&&distance(step,p))Object.assign(b,step)
    }
   }else if(this.escape){
-   this.escape=0;b.hp=Math.min(b.spawn?.hp||20,b.hp+5)
-   this.notify(this.name+' ate an apple.')
+   this.escape=0;if(!this.shared)b.hp=Math.min(b.spawn?.hp||20,b.hp+5)
+   if(!this.shared)this.notify(this.name+' ate an apple.')
   }
   if(this.action===this.mode&&this.mode!=='Melee'&&rangeDistance(p,b)<=this.reach&&t>=this.delay){
    this.rangedTurn()
@@ -1255,7 +1265,7 @@ class Duel {
    }
    return
   }
-  if(!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
+  if((!this.shared||b.aggro)&&!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
    const others=new Set(this.enemies.filter(e=>e!==b&&e.hp).map(e=>key(e.x,e.z)))
    const step=route(b,p,1,distance,others)?.[0]
    if(step&&!safe(step))Object.assign(b,step)
@@ -1477,7 +1487,7 @@ function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
+function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{},world){
  let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.
@@ -1494,7 +1504,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   socket=null
   old?.close()
   measure(null)
-  if(!recovering)show([])
+  if(!recovering){show([]);world?.leave()}
   else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
@@ -1512,6 +1522,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
+  let combatInterval=500
   let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
@@ -1539,22 +1550,25 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    lastLook=look
    lastAttack=hero.attackEvent
    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
-    name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
+    ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
    if(ws!==socket||waiting)return
    // Sleep through the rate limit, then check for input at 25 Hz locally.
    // Never queue extra updates while a previous send is awaiting its reply.
    const elapsed=Date.now()-sent
-   if(elapsed<moveInterval){
-    timer=setTimeout(poll,moveInterval-elapsed)
+   const urgent=world?.dirty()
+   const interval=urgent?combatInterval:moveInterval
+   if(elapsed<interval){
+    const delay=world?Math.max(40,combatInterval-elapsed):interval
+    timer=setTimeout(poll,Math.min(interval-elapsed,delay))
     return
    }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   if(pendingChat||moved||changed||elapsed>=15000)sync()
+   if(urgent||pendingChat||moved||changed||elapsed>=15000)sync()
    else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
@@ -1577,7 +1591,9 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
     revision=version
     // Leave headroom on the shared 8 requests/sec sync route as the room fills.
     const budget=Math.ceil((msg.population??2)*1000/6)
-    moveInterval=msg.players.length?Math.max(500,budget):4000
+    combatInterval=Math.max(500,budget)
+    moveInterval=msg.players.length?combatInterval:4000
+    if(msg.scene)world?.apply(msg.scene,msg.seq===seq&&waiting)
     // A join push can end the four-second solo cooldown early.
     if(!waiting){
      clearTimeout(timer)
@@ -1587,6 +1603,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
+    if(msg.receipt)world?.settle(msg.receipt)
     measure(Math.round(performance.now()-startedAt),seq)
     waiting=false
     clearTimeout(timer)
@@ -2449,7 +2466,7 @@ function animate(a,b,kind,damage,maximum,absorbed,special){
  if(empowered&&obj)obj.scale.setScalar(1.8)
  const start=now+(melee?0:release)+(special==='Double Tap'?190:0)
  const duration=charging?a.dash.duration:melee?release:rocket?560:bow?(style==='Long range'?510:280):420
- if(b!==hero&&damage>=b.hp)b.fallAt=start+duration
+ if(b!==hero&&!duel.shared&&damage>=b.hp)b.fallAt=start+duration
  effects.push({obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
 
 }
@@ -3398,6 +3415,10 @@ function interact(obj){
  }
  if(obj.kind==='storage'||obj.kind==='market')return openChest(obj)
  if(obj.kind==='loot'){
+  if(obj.sharedId){
+   if(lootLabels.has(obj))sharedWorld.claim=obj.sharedId
+   return
+  }
   if(duel.collect(obj)){
    lootLabels.get(obj).remove()
    lootLabels.delete(obj)
@@ -3641,7 +3662,7 @@ chatLine.onkeydown=e=>{
  chatLine.value='';chatLine.hidden=true;chatLine.blur()
 }
 function collectDrops(alive){
- if(alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
+ if(!duel.shared&&alive&&!bot.hp)showLoot(duel.ground.get(key(bot.x,bot.z)))
  if(duel.ground.size){
   const pickup=duel.collectNearby()
   for(const pile of pickup.changed){
@@ -3968,6 +3989,117 @@ function showVisitors(players){
   setPeerMotion(a,player)
  }
 }
+// Keep online drops separate from the solo auto-pickup map. Only a private
+// receipt can add items, even when two players reach a pile together.
+const sharedPiles=new Map()
+const sharedWorld={
+ hits:[],due:Infinity,
+ hit(enemy,kind,damage){
+  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage})
+ },
+ following(){
+  return bot.aggro&&bot.hp&&(duel.alert||duel.locked||duel.escape)
+ },
+ dirty(){
+  return this.hits.length||this.swing||this.claim||performance.now()>=this.due||
+   this.following()&&(bot.x!==bot.serverX||bot.z!==bot.serverZ)
+ },
+ outgoing(){
+  if(!duel.shared)return
+  const claim=this.claim
+  this.claim=undefined
+  const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,swing:this.swing}:undefined
+  this.swing=undefined
+  return {follow,claim,hits:this.hits.length?this.hits.splice(0):undefined}
+ },
+ settle({hits=[],loot}){
+  for(const {id,kind,damage,kill} of hits){
+   duel.train(kind,damage)
+   say('You hit '+enemies[id].name+' for '+damage+'.')
+   if(kill){duel.wins++;say(enemies[id].name+' defeated. Tap the shared loot to collect it.')}
+  }
+  if(loot===null)say('That drop is gone or out of reach.')
+  if(loot){
+   const items=new Map(Object.entries(loot)),pile={items,reward:new Map(items)}
+   for(const [item,count] of items)duel.takeLoot(pile,item,count)
+   say('Picked up '+contents(pile)+'.')
+   refresh()
+  }
+ },
+ apply({npcs,drops},ack){
+  if(!duel.shared){
+   duel.reset()
+   this.solo=enemies.map(({x,z,hp,returns,spawn})=>({x,z,hp,returns,max:spawn.hp}))
+   duel.shared=this
+   say("Shared world · Tap loot to claim it. First pickup wins.")
+  }
+  const now=performance.now()
+  this.due=Infinity
+  const states=new Map(npcs.map(n=>[n.id,n]))
+  enemies.forEach((enemy,id)=>{
+   const [,,x,z,hp]=spawns[id]
+   const n=states.get(id)??{x,z,hp,life:0}
+   enemy.spawn.hp=hp
+   enemy.returns=0
+   enemy.bonus=0
+   if(!n.hp){
+    enemy.fallAt??=now
+    this.due=Math.min(this.due,now+n.wait)
+    if(enemy===bot&&enemy.hp){
+     if(duel.action||duel.locked)path=[]
+     duel.reset()
+    }
+   }
+   if(n.swing&&enemy.lastSwing!==n.swing.seq&&n.hp){
+    enemy.lastSwing=n.swing.seq
+    enemy.start=now
+    enemy.kind=n.swing.kind
+    enemy.clip=enemy.kind==='Melee'?'Melee:Controlled':enemy.kind==='Bow'?'Bow:Accurate':enemy.kind
+    face(enemy,n.swing)
+   }
+   // Other players can push a snapshot while our pathfinder is between sends.
+   if(!ack&&n.aggro&&enemy.aggro&&n.life===enemy.life){
+    enemy.hp=n.hp
+    return
+   }
+   if(n.x!==enemy.x||n.z!==enemy.z)face(enemy,n)
+   Object.assign(enemy,{x:n.x,z:n.z,serverX:n.x,serverZ:n.z,hp:n.hp,life:n.life,aggro:n.aggro})
+  })
+  this.updateDrops(drops,now)
+ },
+ updateDrops(drops,now){
+  const ids=new Set(drops.map(d=>d.id))
+  for(const [id,pile] of sharedPiles)if(!ids.has(id)){
+   lootLabels.get(pile)?.remove()
+   lootLabels.delete(pile)
+   sharedPiles.delete(id)
+   if(interactionTarget===pile)stop()
+  }
+  for(const d of drops){
+   this.due=Math.min(this.due,now+d.wait)
+   if(sharedPiles.has(d.id))continue
+   const pile={kind:'loot',sharedId:d.id,x:d.x,z:d.z,items:new Map(Object.entries(d.items))}
+   sharedPiles.set(d.id,pile)
+   showLoot(pile)
+  }
+ },
+ leave(){
+  if(!duel.shared)return
+  this.updateDrops([])
+  this.due=Infinity
+  this.hits=[]
+  this.swing=undefined
+  this.claim=undefined
+  duel.shared=null
+  duel.reset()
+  enemies.forEach((e,i)=>{
+   const {max,...saved}=this.solo[i]
+   Object.assign(e,saved,{aggro:false})
+   e.spawn.hp=max
+   duel.scaleEnemy(e)
+  })
+ }
+}
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  talk.hidden=!enabled
@@ -3978,7 +4110,7 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  const stats=ui('netStats')
  stats.hidden=ms===null
  stats.textContent=ms===null?'':ms+' ms RTT · '+count+' sent'
-})
+},sharedWorld)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

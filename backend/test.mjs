@@ -165,3 +165,69 @@ test('nearby speech is bounded, rate limited and separate from identity',async()
     assert.equal((await send(5,fields)).statusCode,400)
   }
 })
+
+test('one shared kill, contested pickup, respawn and stale life rejection',async()=>{
+  const {db,run,join,messages}=setup()
+  await join('a',4)
+  await join('b',6)
+  const sync=(id,seq,extra)=>run(id,'sync',{x:id==='a'?4:6,z:0,seq,push:true,...extra})
+  const hit={id:0,life:0,kind:'Melee',damage:12}
+  await Promise.all(['a','b'].map(id=>sync(id,2,{hits:[hit]})))
+  const replies=seq=>messages.map(([,m])=>m).filter(m=>m.seq===seq)
+  assert.equal(replies(2).filter(m=>m.receipt.hits[0].kill).length,1)
+  assert.equal(replies(2).reduce((n,m)=>n+m.receipt.hits[0].damage,0),20)
+  const {scene}=messages.at(-1)[1]
+  assert.equal(scene.npcs[0].hp,0)
+  assert.equal(scene.drops.length,1)
+  const claim=scene.drops[0].id
+  await Promise.all(['a','b'].map(id=>sync(id,3,{claim})))
+  assert.equal(replies(3).filter(m=>m.receipt.loot?.Coins===30).length,1)
+  assert.equal(replies(3).filter(m=>m.receipt.loot===null).length,1)
+  assert.equal(messages.at(-1)[1].scene.drops.length,0)
+  const row=db.rows.get('room:world'),state=JSON.parse(row.scene.S)
+  state.npcs[0].revive=Date.now()-1
+  row.scene.S=JSON.stringify(state)
+  await sync('a',4,{hits:[hit]})
+  const revived=replies(4)[0].scene.npcs[0]
+  assert.equal(revived.life,1)
+  assert.equal(revived.hp,20)
+  await sync('b',4,{hits:[{...hit,life:1}]})
+  assert.equal(replies(4)[1].scene.npcs[0].hp,8)
+})
+
+test('invalid attacks, remote pickup and unauthorized NPC movement are rejected',async()=>{
+  const {run,join,messages}=setup()
+  await join('a',4)
+  await join('b',12)
+  const hit={id:0,life:0,kind:'Melee',damage:1}
+  const sync=(id,x,seq,extra)=>run(id,'sync',{x,z:0,seq,push:true,...extra})
+  for(const extra of [{hits:[null]},{hits:[{...hit,damage:-1}]},{hits:[{...hit,id:99}]},{claim:'coins'}]){
+    assert.equal((await sync('a',4,2,extra)).statusCode,400)
+  }
+  await sync('a',4,2,{hits:[hit]})
+  await sync('b',12,2,{hits:[hit],follow:{id:0,life:0,x:6,z:0}})
+  const npc=messages.at(-1)[1].scene.npcs[0]
+  assert.equal(npc.x,5)
+  assert.equal(npc.hp,19)
+  await sync('a',4,3,{hits:[{...hit,damage:20}]})
+  const claim=messages.at(-1)[1].scene.drops[0].id
+  await sync('b',12,3,{claim})
+  assert.equal(messages.at(-1)[1].receipt.loot,null)
+  assert.equal(messages.at(-1)[1].scene.drops.length,1)
+})
+
+test('NPC pursuit and retaliation reach observers and late joiners',async()=>{
+  const {run,join,messages}=setup()
+  await join('a',8)
+  await join('b',7)
+  await run('a','sync',{seq:2,x:8,z:0,push:true,hits:[{id:0,life:0,kind:'Bow',damage:3}]})
+  await run('a','sync',{seq:3,x:8,z:0,push:true,follow:{id:0,life:0,x:6,z:0,swing:'Melee'}})
+  const npc=id=>messages.filter(([to])=>to===id).at(-1)[1].scene.npcs[0]
+  assert.equal(npc('b').x,6)
+  assert.equal(npc('b').swing.kind,'Melee')
+  assert.equal(npc('b').aggro,false)
+  assert.equal(npc('a').aggro,true)
+  await join('late',9)
+  assert.equal(npc('late').hp,17)
+  assert.equal(npc('late').x,6)
+})

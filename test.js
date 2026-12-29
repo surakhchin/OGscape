@@ -1455,3 +1455,40 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
   [globalThis.setTimeout,globalThis.clearTimeout]=original
  }
 }
+
+{
+ const d=setup(),hits=[]
+ d.shared={hit:(target,kind,damage)=>hits.push([target,kind,damage])}
+ d.strike(d.player,'Melee',20)
+ assert.deepEqual(hits,[[d.rival,'Melee',20]])
+ assert.equal(d.rival.hp,20)
+ assert.equal(d.ground.size,0)
+ assert.equal(d.wins,0)
+ assert.equal(d.xp.Attack,0)
+ d.barrier=4
+ d.strike(d.rival,'Melee',5)
+ assert.equal(d.barrier,4)
+ d.rival.aggro=true
+ d.strike(d.rival,'Melee',5)
+ assert.equal(d.player.hp,14)
+ assert.equal(d.shared.swing,'Melee')
+}
+
+{
+ // A newer observer push may precede the private pickup acknowledgement.
+ const scenes=[],payouts=[]
+ const ws={readyState:1,send(){},close(){}}
+ const client=multiplayer({x:4,z:0},()=>{},()=>{},()=>ws,undefined,undefined,undefined,{
+  dirty:()=>false,outgoing:()=>({claim:32}),apply:s=>scenes.push(s),settle:r=>payouts.push(r),leave(){}
+ })
+ client.toggle()
+ ws.onopen()
+ const receive=data=>ws.onmessage({data:JSON.stringify({action:'world',players:[],...data})})
+ receive({revision:3,scene:{drops:[]}})
+ const ack={revision:2,seq:1,scene:{drops:[]},receipt:{loot:{Coins:30}}}
+ receive(ack)
+ receive(ack)
+ assert.equal(scenes.length,1)
+ assert.deepEqual(payouts,[ack.receipt])
+ client.toggle()
+}

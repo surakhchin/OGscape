@@ -1,3 +1,4 @@
+import {validEncounter} from './encounters.mjs'
 import {changeRoom} from './room.mjs'
 import {randomUUID} from 'node:crypto'
 import { DynamoDBClient, PutItemCommand, DeleteItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb'
@@ -31,7 +32,8 @@ export function createHandler(db, gateway, table) {
         const {x,z,seq,room='world',heading,steps='',kit,clip,hp,max,level,name,chat} = data ?? {}
         if(name!==undefined&&(typeof name!=='string'||!/^([a-zA-Z0-9_][a-zA-Z0-9_ -]{0,15})?$/.test(name)||name!==name.trim()))return {statusCode:400}
         if(chat!==undefined&&(typeof chat!=='string'||!chat.trim()||chat.length>90||/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(chat)))return {statusCode:400}
-        // Cosmetic hints only. No inventory, damage, or target data is accepted.
+        if(!data||!validEncounter(data))return {statusCode:400}
+        // Appearance is cosmetic. Inventory and loot contents stay out of requests.
         if(kit!==undefined&&(typeof kit!=='string'||kit.length>160||!/^[a-zA-Z |\-]*$/.test(kit)))return {statusCode:400}
         if(clip!==undefined&&(typeof clip!=='string'||!/^[A-Za-z: ]{1,24}$/.test(clip)))return {statusCode:400}
         if([hp,max,level].some(n=>n!==undefined)&&
@@ -57,7 +59,7 @@ export function createHandler(db, gateway, table) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,name,chat,push:data.push===true},send)
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,name,chat,hits:data.hits,follow:data.follow,claim:data.claim,push:data.push===true},send)
         break
       }
       default:
@@ -67,8 +69,21 @@ export function createHandler(db, gateway, table) {
   }
 }
 
-export const handler = createHandler(
+const handle = createHandler(
   new DynamoDBClient({}),
   new ApiGatewayManagementApiClient({endpoint: process.env.CALLBACK}),
   process.env.TABLE
 )
+
+export async function handler(event,context){
+  try{
+    return await handle(event)
+  }catch(error){
+    const {requestId,routeKey}=event.requestContext
+    console.error('Socket request failed',{
+      requestId,routeKey,lambdaRequestId:context.awsRequestId,
+      error:error.name,serviceStatus:error.$metadata?.httpStatusCode
+    })
+    throw error
+  }
+}

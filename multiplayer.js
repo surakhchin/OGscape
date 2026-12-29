@@ -90,7 +90,7 @@ export function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{}){
+export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{},world){
  let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.
@@ -107,7 +107,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   socket=null
   old?.close()
   measure(null)
-  if(!recovering)show([])
+  if(!recovering){show([]);world?.leave()}
   else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
@@ -125,6 +125,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
+  let combatInterval=500
   let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
@@ -152,22 +153,25 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    lastLook=look
    lastAttack=hero.attackEvent
    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
-    name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
+    ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
    if(ws!==socket||waiting)return
    // Sleep through the rate limit, then check for input at 25 Hz locally.
    // Never queue extra updates while a previous send is awaiting its reply.
    const elapsed=Date.now()-sent
-   if(elapsed<moveInterval){
-    timer=setTimeout(poll,moveInterval-elapsed)
+   const urgent=world?.dirty()
+   const interval=urgent?combatInterval:moveInterval
+   if(elapsed<interval){
+    const delay=world?Math.max(40,combatInterval-elapsed):interval
+    timer=setTimeout(poll,Math.min(interval-elapsed,delay))
     return
    }
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
-   if(pendingChat||moved||changed||elapsed>=15000)sync()
+   if(urgent||pendingChat||moved||changed||elapsed>=15000)sync()
    else timer=setTimeout(poll,Math.min(40,15000-elapsed))
   }
   timer=setTimeout(retry,10000)
@@ -190,7 +194,9 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
     revision=version
     // Leave headroom on the shared 8 requests/sec sync route as the room fills.
     const budget=Math.ceil((msg.population??2)*1000/6)
-    moveInterval=msg.players.length?Math.max(500,budget):4000
+    combatInterval=Math.max(500,budget)
+    moveInterval=msg.players.length?combatInterval:4000
+    if(msg.scene)world?.apply(msg.scene,msg.seq===seq&&waiting)
     // A join push can end the four-second solo cooldown early.
     if(!waiting){
      clearTimeout(timer)
@@ -200,6 +206,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
+    if(msg.receipt)world?.settle(msg.receipt)
     measure(Math.round(performance.now()-startedAt),seq)
     waiting=false
     clearTimeout(timer)

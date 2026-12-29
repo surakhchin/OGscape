@@ -1,3 +1,4 @@
+import {encounter,view} from './encounters.mjs'
 import {GetItemCommand, PutItemCommand} from '@aws-sdk/client-dynamodb'
 import {setTimeout as delay} from 'node:timers/promises'
 
@@ -31,6 +32,10 @@ export async function changeRoom(db, table, room, caller, move, send){
     }
     const current=move&&{...move,socket:caller,until:now+35,kit:move.kit??previous?.kit}
     if(current){
+      delete current.hits
+      delete current.follow
+      delete current.claim
+      current.readyAt=previous?.readyAt
       current.name=move.name??previous?.name
       const time=Date.now()
       if(move.chat&&!(previous?.speech?.until>time+3000)){
@@ -42,11 +47,30 @@ export async function changeRoom(db, table, room, caller, move, send){
       else if(previous?.attack?.until>Date.now())current.attack=previous.attack
       delete current.clip
     }
+    const time=Date.now()
+    const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
+    const scene=JSON.parse(saved)
+    const receipt=encounter(scene,current,move,revision,time)
+    const encoded=JSON.stringify(scene)
+    // A remote fight should not produce pushes for players across the map.
+    const changedTiles=[]
+    if(encoded!==saved){
+      const old=JSON.parse(saved)
+      for(const n of Object.values(scene.npcs)){
+        const prior=old.npcs[n.id]
+        if(!prior||prior.hp!==n.hp||prior.x!==n.x||prior.z!==n.z||
+           prior.owner!==n.owner||n.swing?.seq===revision){
+          changedTiles.push(n)
+          if(prior)changedTiles.push(prior)
+        }
+      }
+      for(const d of old.drops)if(!scene.drops.some(item=>item.id===d.id))changedTiles.push(d)
+    }
     const roster=current?[...peers,current]:peers
     try{
       await db.send(new PutItemCommand({
         TableName:table,
-        Item:{...key,revision:{N:String(revision)},roster:{S:JSON.stringify(roster)},expiresAt:{N:String(now+120)}},
+        Item:{...key,scene:{S:encoded},revision:{N:String(revision)},roster:{S:JSON.stringify(roster)},expiresAt:{N:String(now+120)}},
         ConditionExpression:Item?'#rev = :old':'attribute_not_exists(#rev)',
         ExpressionAttributeNames:{'#rev':'revision'},
         ExpressionAttributeValues:Item?{':old':Item.revision}:undefined
@@ -65,7 +89,8 @@ export async function changeRoom(db, table, room, caller, move, send){
       previous.max!==current.max||!!move.clip||previous.name!==current.name||current.speech?.seq===move.seq
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
-      if(!self&&(!recipient.push||!changed||
+      if(!self&&!recipient.push)return
+      if(!self&&!changedTiles.some(t=>Math.hypot(t.x-recipient.x,t.z-recipient.z)<=48)&&(!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
         .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech})=>({
@@ -74,7 +99,7 @@ export async function changeRoom(db, table, room, caller, move, send){
           attack:attack?.until>Date.now()?{clip:attack.clip,seq:attack.seq}:undefined
         }))
       try{
-        await send(recipient.socket,{action:'world',revision,players,population:roster.length,...(self?{seq:move.seq}:{})})
+        await send(recipient.socket,{action:'world',revision,players,population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

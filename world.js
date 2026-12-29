@@ -1,136 +1,5 @@
-export const blocked=new Set(), key=(x,z)=>x+','+z
-// The atlas, ground meshes and pathfinder share these regional centers.
-export const lands=[
- ['Dawnwatch',-39,-33,0x849a61,'Castle · Royal vault',true],
- ['Bandit Ridge',-13,-33,0xa07859,'Bandit camp · Badges',false],
- ['Hushwick',13,-33,0x626581,'Ruins · Wraiths',false],
- ['Boar Hollow',-39,0,0xaba654,'Farm · Hogs · Pie',false],
- ['Alderford',-13,0,0x83aa56,'Market · Copper',true],
- ['East March',13,0,0x849852,'Rowan · Coins',false],
- ['Reedmire',-39,33,0x58765a,'Marsh · Wild hogs',false],
- ['Spellfen',-13,33,0x688878,'Tower · Magicians',false],
- ['Copper Kettle',13,33,0x9fa856,'Inn · Rest and heal',true],
- ['Briarwood',-65,0,0x59844c,'Orchard · Fern and Pike',false],
- ['Sunfall',39,0,0xbc9957,'Arena · Sol and Rhea',false],
- ['Deepforge',-65,-33,0x737572,'Iron · Silver · Forge',false],
- ['Cinderpeak',39,-33,0x834638,'Dragon · Scales',false]
-].map(([name,x,z,color,detail,sanctuary])=>({name,x,z,color,detail,sanctuary,depth:z?23:37}))
-export const crossings=[-33,0,33].map(z=>({x:0,z,vertical:false}))
-export function island({x,z}){
- if(x<=-52)return lands[z<=-20?11:9]
- if(x>=26)return lands[z<=-20?12:10]
- return lands[(z<=-20?0:z>=20?6:3)+(x<=-26?0:x>=0?2:1)]
-}
-export const region=p=>island(p).name
-export const safe=p=>island(p).sanctuary
-export function open(x,z){
- if(blocked.has(key(x,z)))return false
- if(Math.abs(x)<=1)return crossings.some(c=>Math.abs(z-c.z)<=1)
- return (x>=-51&&x<=25&&Math.abs(z)<=44)||(x>=-76&&x<=50&&z>=-44&&z<=18)
-}
-export const spawns=[
- ['Rowan','duelist',5,0,20],
- ['Ash','bandit',-16,-27,15],['Flint','bandit',-10,-29,16],
- ['Bristle','hog',-33,0,10],['Tusk','hog',-37,-5,12],['Truffle','hog',-39,5,10],
- ['Iris','mage',-16,28,14],['Vesper','mage',-10,30,14],
- ['Echo','wraith',9,-30,17],['Lumen','wraith',17,-36,18],
- ['Sedge','hog',-35,30,13],['Moss','hog',-43,36,14],
- ['Fern','duelist',-61,-4,18],['Pike','duelist',-69,5,22],
- ['Sol','duelist',35,4,24],['Rhea','duelist',43,-4,26],
- ['Garnet','bandit',-61,-31,28],['Brim','dragon',42,-35,120],
- ['Pip','chicken',-37,-11,5],['Fluff','chicken',-42,-10,5]
-].map(([name,role,x,z,hp])=>[name,role,x,z,hp+4*danger({x,z})])
-export function danger({x,z}){
- return Math.floor(Math.hypot(x+13,z)/20)
-}
-export const rewards={
- dragon:{Scale:3,Coins:160,Apple:10},chicken:{Feather:2},wraith:{Crystal:2,Coins:15},duelist:{Apple:5,Coins:30},bandit:{Badge:1,Coins:12,Arrows:15},
- hog:{Hide:1,Apple:2},mage:{Crystal:1,Fire:8,Water:8,Earth:8,Air:8}
-}
-export const buyPrices={Apple:4,Arrows:2,Air:2,Fire:3,Earth:3,Water:3}
-export const prices={Scale:100,Feather:3,Leather:28,Pie:16,Grain:2,Copper:4,Iron:9,Silver:18,Bronze:14,Steel:28,Ingot:50,Badge:18,Hide:10,Crystal:25,Apple:2,Arrows:1,Air:1,Earth:1,Water:1,Fire:1}
-export function route(start,target,reach=0,metric=distance,occupied=new Set()){
- const queue=[{x:start.x,z:start.z}],seen=new Set([key(start.x,start.z)])
- for(const node of queue){
-  const {x,z}=node
-  if(metric(node,target)<=reach){
-   const path=[]
-   for(let cur=node;cur.prev;cur=cur.prev)path.push({x:cur.x,z:cur.z})
-   return path.reverse()
-  }
-  for(const [i,j] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){
-   const id=key(i,j)
-   if(!seen.has(id)&&!occupied.has(id)&&open(i,j)){
-    seen.add(id)
-    queue.push({x:i,z:j,prev:node})
-   }
-  }
- }
- return null
-}
-export function sharedFrontier(a,b){
- if(safe(a)||safe(b)||(a.x<0)!==(b.x<0))return false
- if(region(a)===region(b))return true
- const steps=Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))
- for(let i=1;i<steps;i++){
-  const p={x:Math.round(a.x+(b.x-a.x)*i/steps),z:Math.round(a.z+(b.z-a.z)*i/steps)}
-  if(safe(p)||p.z>18&&(p.x< -51||p.x>25))return false
- }
- return true
-}
-export function canFight(player,enemy){
- return player.pk && sharedFrontier(player,enemy)&&enemy.hp>0&&Math.abs(player.x-enemy.x)+Math.abs(player.z-enemy.z)===1
-}
-
-export const distance=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.z-b.z)
-export const rangedReach=24
-export const chargeRange=48
-export const rangeDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
-export const bowModes={
- Accurate:{reach:22,ticks:6,accuracy:1},
- 'Rapid fire':{reach:22,ticks:4,accuracy:.78},
- 'Long range':{reach:40,ticks:9,accuracy:.9}
-}
-export const pinned=['Steel sword','Shield','Bow','Staff']
-export const pocketFor={Air:'runes',Water:'runes',Earth:'runes',Fire:'runes',Arrows:'quiver',Apple:'food'}
-export const abilities={'Steel sword':'Charge',Bow:'Double Tap',Staff:'Empower'}
-export const weapons=['Steel sword','Bow','Staff']
-export const recipes={Bolt:{Air:2,Fire:1},Root:{Air:1,Earth:2},Weaken:{Air:1,Water:2},Frost:{Water:2,Earth:1},Ember:{Fire:3,Air:2},Drain:{Water:1,Earth:2,Fire:1}}
-export const threshold=level=>20*level*(level-1)
-export const skillLevel=xp=>Math.min(99,Math.floor((1+Math.sqrt(1+xp/5))/2))
-export const metals=['Iron','Steel','Mithril','Adamant','Titanium','Rune','Dragon']
-const finishes=['#9ca3ac','#cedae5','#749df6','#7dc582','#d4acfa','#42d9e5','#ff7859']
-const shieldPower=spec=>3+(spec?.rank||0)
-export const catalog={}
-for(const [i,metal] of metals.entries()){
- const rank=i+1
- function add(type,slot,category,extra={}){
-  const name=metal+' '+type
-  const price=[150,600,2200,6500,15000,34000,90000][i]
-  const armor=category==='Armor'
-  const spec={name,type,metal,slot,category,rank,color:finishes[i],power:armor?0:rank,reach:0,speed:0,...extra}
-  spec.detail=armor?rank+'% damage reduction':'+'+spec.power+' max hit'+(spec.two?' · Two hands':'')+(spec.reach?' · +'+spec.reach+' tiles':'')+(spec.speed>0?' · Faster':spec.speed<0?' · Slower':'')
-  if(slot==='Shield')spec.detail+=' · '+shieldPower(spec)+' barrier HP'
-  if(spec.onHit)spec.detail+=' · +'+spec.onHit+' on every spell'
-  catalog[name]=spec
-  prices[name]=price/2
-  if(metal!=='Dragon')buyPrices[name]=price
- }
- for(const slot of ['Helm','Mail','Greaves','Boots','Shield'])add(slot.toLowerCase(),slot,'Armor')
- add('shortsword','Steel sword','Melee',{speed:1})
- add('longsword','Steel sword','Melee',{power:rank+2})
- add('scimitar','Steel sword','Melee',{power:rank+1,speed:1})
- add('axe','Steel sword','Melee',{power:rank+3,speed:-1})
- add('two-handed sword','Steel sword','Melee',{two:true,power:rank+5,speed:-1})
- add('shortbow','Bow','Bows',{speed:1,two:true})
- add('recurve bow','Bow','Bows',{power:rank+2,two:true})
- add('longbow','Bow','Bows',{power:rank+3,reach:8,speed:-1,two:true})
- add('swift staff','Staff','Staffs',{speed:2,onHit:1})
- add('storm staff','Staff','Staffs',{power:rank+2,onHit:2})
- add('spire staff','Staff','Staffs',{reach:6,power:rank+1,onHit:1})
- add('bazooka','Bow','Bows',{type:'rocket',power:rank+8,reach:8,speed:-5,two:true})
- catalog[metal+' bazooka'].detail+=' · Unlimited rockets'
-}
+import {rollGear,blocked,island,safe,danger,rewards,buyPrices,prices,route,sharedFrontier,canFight,distance,rangedReach,chargeRange,rangeDistance,bowModes,pinned,pocketFor,abilities,weapons,recipes,threshold,skillLevel,shieldPower,catalog,key} from './backend/src/rules.mjs'
+export * from './backend/src/rules.mjs'
 export class Duel {
  constructor(player,rival,notify,animate,random=Math.random){
   Object.assign(this,{player,rival,notify,animate,random,style:'Controlled',food:3,wins:0,clock:0})
@@ -327,7 +196,7 @@ export class Duel {
   }
  }
  scaleEnemy(enemy){
-  if(!enemy.spawn)return
+  if(this.shared||!enemy.spawn)return
   const extra=Math.max(0,this.characterLevel-10)
   const old=enemy.spawn.hp
   enemy.baseHP??=old
@@ -335,21 +204,7 @@ export class Duel {
   if(enemy.hp)enemy.hp+=enemy.spawn.hp-old
   enemy.bonus=Math.floor(extra/4)
  }
- rollGear(enemy){
-  const dragon=enemy.role==='dragon'
-  if(!dragon&&(!['duelist','mage','bandit','wraith'].includes(enemy.role)||this.random()>=.45))return
-  const offset=Math.max(0,this.characterLevel-10)
-  const rank=dragon?Math.min(7,6+Math.floor(this.random()*2+offset/10)):
-   Math.min(6,1+Math.floor(danger(enemy.spawn||enemy)/2+offset/5+this.random()*2))
-  // Reserve one in four dragon drops for swords, keeping the regular pool intact.
-  if(dragon&&this.random()<.25){
-   const swords=['shortsword','longsword','scimitar','two-handed sword']
-   return metals[rank-1]+' '+swords[Math.floor(this.random()*swords.length)]
-  }
-  const armor=this.random()<.6
-  const pool=Object.values(catalog).filter(s=>s.rank===rank&&(s.category==='Armor')===armor)
-  return pool[Math.floor(this.random()*pool.length)].name
- }
+ rollGear(enemy){return rollGear(enemy,this.characterLevel,this.random)}
  get maxHP(){return 18+2*this.level('Hitpoints')}
  tier(skill){return [11,13,16].filter(min=>this.level(skill)>=min).length}
  gearName(item){
@@ -810,6 +665,7 @@ export class Duel {
   return true
  }
  strike(from,kind,damage,maximum=0,special=''){
+  if(this.shared&&from!==this.player&&!from.aggro)return
   let absorbed=0
   if(from!==this.player){
    const type=kind==='Melee'?'Melee':kind==='Bow'?'Range':'Magic'
@@ -820,6 +676,14 @@ export class Duel {
    damage-=absorbed
   }
   const to=from===this.player?this.rival:this.player
+  if(this.shared){
+   if(from===this.player){
+    this.shared.hit(to,kind,damage)
+    this.animate(from,to,kind,damage,damage>0&&damage===maximum,absorbed,special)
+    return
+   }
+   this.shared.swing=kind
+  }
   if(from===this.player)this.train(kind,Math.min(to.hp,damage))
   this.animate(from,to,kind,damage,from===this.player&&damage>0&&damage===maximum,absorbed,special)
   to.hp=Math.max(0,to.hp-damage)
@@ -843,7 +707,7 @@ export class Duel {
   }else{
    this.food=Math.floor(this.food/2)
    Object.assign(this.player,{x:-5,z:0,hp:this.maxHP})
-   Object.assign(this.rival,this.rival.spawn||{x:5,z:0,hp:20})
+   if(!this.shared)Object.assign(this.rival,this.rival.spawn||{x:5,z:0,hp:20})
    this.notify('Defeated. You lost half your apples, rounded up.')
   }
  }
@@ -876,7 +740,7 @@ export class Duel {
   this.tryOpener()
   if(!this.eligible()){this.alert=false;return}
   if(this.locked){
-   if((!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
+   if((!this.shared||b.aggro)&&(!b.role||b.role==='duelist')&&this.rounds>=3&&!this.fled&&b.hp<=8&&t>=this.root&&t>=this.delay){
     this.locked=false;this.fled=true;this.action=null;this.escape=t+15
     this.notify(this.name+' fled! Click to pursue.')
    }else{
@@ -894,8 +758,8 @@ export class Duel {
     if(step&&distance(step,p))Object.assign(b,step)
    }
   }else if(this.escape){
-   this.escape=0;b.hp=Math.min(b.spawn?.hp||20,b.hp+5)
-   this.notify(this.name+' ate an apple.')
+   this.escape=0;if(!this.shared)b.hp=Math.min(b.spawn?.hp||20,b.hp+5)
+   if(!this.shared)this.notify(this.name+' ate an apple.')
   }
   if(this.action===this.mode&&this.mode!=='Melee'&&rangeDistance(p,b)<=this.reach&&t>=this.delay){
    this.rangedTurn()
@@ -910,7 +774,7 @@ export class Duel {
    }
    return
   }
-  if(!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
+  if((!this.shared||b.aggro)&&!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
    const others=new Set(this.enemies.filter(e=>e!==b&&e.hp).map(e=>key(e.x,e.z)))
    const step=route(b,p,1,distance,others)?.[0]
    if(step&&!safe(step))Object.assign(b,step)
