@@ -1015,8 +1015,7 @@ function combatHeading(d,compact=false){
  const content='<span class="weaponName">'+(d.gearName(d.weapon)||'Unarmed')+'</span><strong>'+hit+'</strong>'
  if(!compact)return '<h3 class="combatHeading">'+content+'</h3>'
  const style=d.weapon==='Bow'?d.bowMode:d.weapon==='Staff'?(d.staffMelee?'Staff melee':'Autocast · '+(d.spell||'No spell')):d.style
- return '<h3 class="combatHeading desktopTitle">'+content+'</h3>'+
-  '<button class="combatToggle" data-collapse="styles" aria-controls="styleChoices" aria-expanded="'+stylesOpen+'"><span style="flex:1"><span class="combatHeading">'+content+'</span><small>'+style+'</small></span></button>'
+ return '<button class="combatToggle" data-collapse="styles" aria-controls="styleChoices" aria-expanded="'+stylesOpen+'"><span style="flex:1"><span class="combatHeading">'+content+'</span><small>'+style+'</small></span></button>'
 }
 // Replacing a pressed button before pointerup can cancel the browser's click.
 let pressedControl=null
@@ -1032,12 +1031,21 @@ function releaseControl(e){
 }
 document.addEventListener('pointerup',releaseControl,true)
 document.addEventListener('pointercancel',releaseControl,true)
-let quickState='',panelMarkup=''
+const touchHUD=globalThis.matchMedia?.('(any-pointer: coarse)')
+let combatActive=false,quickState='',panelMarkup=''
 function refreshCombat(){
  const d=duel,box=ui('quickCombat')
  if(pressedControl?.panel===box)return
- box.hidden=!(d.locked||d.action||d.alert)
- if(box.hidden)return
+ box.hidden=false
+ const active=Boolean(d.locked||d.action||d.alert)
+ // Only transitions change the desktop panel, so manual toggles survive ticks.
+ if(active!==combatActive){
+  combatActive=active
+  if(!touchHUD?.matches){
+   stylesOpen=active
+   quickState=''
+  }
+ }
  const state=JSON.stringify([d.gearName(d.weapon),d.maxHit,d.style,d.bowMode,d.staffMelee,d.spell])
  if(state===quickState)return
  quickState=state

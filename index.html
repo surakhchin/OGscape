@@ -100,7 +100,7 @@ h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
 #quickCombat div{display:grid;grid-template-columns:1fr;grid-auto-rows:minmax(0,1fr);gap:5px}
 #quickCombat button{font-size:14px;padding:0 2px;min-height:0;border-color:#685e43}
 #quickCombat button[aria-pressed=true]{color:#ffdf93;background:#51432b;border-color:#e6ba63}
-header:has(#quickCombat:not([hidden])) #ready{min-height:1.65em}
+#ready:empty{display:none}
 @media(max-width:740px){#quickCombat{width:188px;height:184px;padding:6px;max-height:31dvh}#quickCombat button{font-size:12px;padding:0 1px}}
 #mapButton{position:fixed;right:108px;top:16px;z-index:2;color:#ffe398}
 #travel{position:fixed;right:16px;top:68px;z-index:3;background:#142322f7;border:1px solid #ad915b;border-radius:5px;padding:9px;color:#ffde99}
@@ -211,14 +211,18 @@ summary{cursor:pointer}
 .slot .ability{display:block;min-height:16px;margin:3px 2px 1px;border-radius:3px;background:#181f21;color:#ffdf93;font:bold 11px/16px Georgia;white-space:nowrap}
 .splat.specialHit{box-shadow:0 0 13px #ffe38b;border-color:#fff7b9}
 .slot .ability:empty{background:transparent}
-#stick,#cameraZoom,#statusToggle,#quickCombat .combatToggle{display:none}
+#stick,#cameraZoom{display:none}
+
 @media (any-pointer:coarse){
  #prayers{top:max(calc(var(--player-y,50%) + 12px),calc(var(--panel-bottom,0px) + 62px))}
- #statusToggle,#quickCombat .combatToggle{display:flex;align-items:center;justify-content:space-between;pointer-events:auto;min-height:38px;width:100%;padding:0 3px;background:transparent;border:0;color:#ffdf93}
+ header>b,#statusToggle[aria-expanded=false]+#statusDetails{display:none}
+}
+#statusToggle,#quickCombat .combatToggle{display:flex;align-items:center;justify-content:space-between;pointer-events:auto;min-height:38px;width:100%;padding:0 3px;background:transparent;border:0;color:#ffdf93}
+ @media not all and (any-pointer:coarse){#statusToggle{display:none}}
  #statusToggle{min-width:126px;font:bold 21px Georgia}
  #statusToggle::after,#quickCombat .combatToggle::after{content:"";width:7px;height:7px;flex:none;border:solid #dfbd79;border-width:0 2px 2px 0;transform:rotate(225deg);margin:4px 5px 0 8px}
  #statusToggle[aria-expanded=false]::after,#quickCombat .combatToggle[aria-expanded=false]::after{transform:rotate(45deg);margin-top:-4px}
- header>b,#statusToggle[aria-expanded=false]+#statusDetails,#quickCombat .desktopTitle,#quickCombat .combatToggle[aria-expanded=false]+div{display:none}
+ #quickCombat .combatToggle[aria-expanded=false]+div{display:none}
  #quickCombat:has(.combatToggle[aria-expanded=false]){height:auto;max-height:none;grid-template-rows:auto}
  #quickCombat .combatToggle{margin-bottom:4px;text-align:left}
  #quickCombat .combatToggle[aria-expanded=false]{margin-bottom:0}
@@ -226,7 +230,6 @@ summary{cursor:pointer}
  #quickCombat .combatToggle .weaponName{flex:1;min-width:62px}
  #quickCombat .combatToggle small{display:block;margin-top:3px;font:12px Georgia;color:#ffdf93}
  #quickCombat .combatToggle[aria-expanded=true] small{display:none}
-}
 @media (any-pointer:coarse){
  #chatLine,#message{font-size:16px}
  button,summary{user-select:none;-webkit-user-select:none}
