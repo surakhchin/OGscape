@@ -1850,11 +1850,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true})
 renderer.domElement.onpointerdown=e=>{
  if(e.button!==0)return
  const {hit,goal}=pick(e)
- if(arena.active&&hit?.peerId)return
- if(hit?.peerId){
-  selectPlayer(hit)
-  return arena.request('attack')
- }
+ if(hit?.peerId)return attackPlayer(hit)
  if(!arena.active)selectPlayer(null)
  if(hit?.role)return attackEnemy(hit)
  walkTo(goal,hit?.parts?hit:null)
@@ -2013,9 +2009,8 @@ nameInput.onchange=()=>{
  displayName=nameInput.value=cleanName(nameInput.value)
  try{localStorage.setItem('ogscape.name',displayName)}catch{}
 }
-function openChat(who){
+function openChat(){
  keys.clear()
- if(who&&!chatLine.value)chatLine.value='@'+who+' '
  chatLine.hidden=false
  chatLine.focus()
 }
@@ -2321,6 +2316,11 @@ const playerRing=new T.Mesh(new T.RingGeometry(.68,.78,40),new T.MeshBasicMateri
 playerRing.rotation.x=-Math.PI/2
 playerRing.position.y=.06
 let selectedPlayer=null
+function attackPlayer(player){
+ if(arena.active||visitors.get(player.peerId)!==player||!player.hp)return
+ selectPlayer(player)
+ arena.request('attack')
+}
 function selectPlayer(player){
  if(selectedPlayer){
   selectedPlayer.model.remove(playerRing)
@@ -2364,8 +2364,8 @@ function showVisitors(players,volleys=[]){
    a.words.className='words'
    a.words.hidden=true
    a.label.append(a.caption,a.words)
-   a.label.title='Mention in nearby chat'
-   a.label.onclick=()=>openChat(a.name)
+   a.label.title='Target and attack player'
+   a.label.onclick=()=>attackPlayer(a)
    a.label.className='enemyTag peer'
    a.label.hidden=true
    document.body.append(a.label)
