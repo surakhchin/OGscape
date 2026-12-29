@@ -214,7 +214,10 @@ summary{cursor:pointer}
 #stick,#cameraZoom{display:none}
 
 @media (any-pointer:coarse){
- #prayers{top:max(calc(var(--player-y,50%) + 12px),calc(var(--panel-bottom,0px) + 62px))}
+ #prayers{
+  transform:translateX(calc(-100% - clamp(44px,7vw,96px)));
+  top:max(calc(var(--player-y,50%) + 12px - var(--half-stack,53px)),calc(var(--vitals-bottom,0%) + 12px),var(--panel-bottom,0px))
+ }
  header>b,#statusToggle[aria-expanded=false]+#statusDetails{display:none}
 }
 #statusToggle,#quickCombat .combatToggle{display:flex;align-items:center;justify-content:space-between;pointer-events:auto;min-height:38px;width:100%;padding:0 3px;background:transparent;border:0;color:#ffdf93}

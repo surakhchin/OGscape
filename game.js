@@ -2048,6 +2048,7 @@ if(typeof ResizeObserver!=='undefined'){
  const layout=new ResizeObserver(()=>{
   const panel=(combat.hidden?header:combat).getBoundingClientRect()
   const overlaps=prayers.getBoundingClientRect().left<panel.right+8
+  prayers.style.setProperty('--half-stack',prayers.offsetHeight/2+'px')
   prayers.style.setProperty('--panel-bottom',overlaps?(panel.bottom+10)+'px':'0px')
  })
  for(const el of [header,combat,prayers,document.documentElement])layout.observe(el)
@@ -2058,6 +2059,8 @@ function project(el,pos,h){
  const top=(1-v.y)*50+'%'
  if(el.id==='prayers')el.style.setProperty('--player-y',top)
  else el.style.top=top
+ // The vitals bar is translated up by its full height, so top is its bottom edge.
+ if(el.id==='vitals')ui('prayers').style.setProperty('--vitals-bottom',top)
 }
 function fallenPose(a,now){
  const {fall,buckle,impact,fold,settle}=collapse(now-a.fallAt,a.role)
