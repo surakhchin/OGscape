@@ -1,0 +1,67 @@
+import {GetItemCommand, PutItemCommand} from '@aws-sdk/client-dynamodb'
+import {setTimeout as delay} from 'node:timers/promises'
+
+const nearby = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)<=24
+
+// A bounded roster fits in one item. A conditional write prevents concurrent
+// Lambdas from overwriting each other's moves. Prune missed disconnects on write.
+export async function changeRoom(db, table, room, caller, move, send){
+  const key={connectionId:{S:'room:'+room}}
+  for(let attempt=0;attempt<6;attempt++){
+    const {Item}=await db.send(new GetItemCommand({TableName:table,Key:key,ConsistentRead:true}))
+    const now=Math.floor(Date.now()/1000)
+    const revision=Number(Item?.revision.N??0)+1
+    const before=JSON.parse(Item?.roster.S??'[]')
+    const previous=before.find(p=>p.socket===caller)
+    if(!move&&!previous)return
+    if(move&&previous&&previous.seq>=move.seq)return
+    const peers=before.filter(p=>p.socket!==caller&&p.until>now)
+    // Read the connection after the roster on every retry. A disconnect
+    // either invalidates this session or advances the roster revision.
+    if(move){
+      const {Item:session}=await db.send(new GetItemCommand({
+        TableName:table,Key:{connectionId:{S:caller}},ConsistentRead:true
+      }))
+      if(!session?.playerId||session.lobby?.S!==room)return
+      move.id=session.playerId.S
+    }
+    if(move&&peers.length>=16){
+      await send(caller,{action:'full'})
+      return
+    }
+    const current=move&&{...move,socket:caller,until:now+35}
+    const roster=current?[...peers,current]:peers
+    try{
+      await db.send(new PutItemCommand({
+        TableName:table,
+        Item:{...key,revision:{N:String(revision)},roster:{S:JSON.stringify(roster)},expiresAt:{N:String(now+120)}},
+        ConditionExpression:Item?'#rev = :old':'attribute_not_exists(#rev)',
+        ExpressionAttributeNames:{'#rev':'revision'},
+        ExpressionAttributeValues:Item?{':old':Item.revision}:undefined
+      }))
+    }catch(error){
+      if(error.name!=='ConditionalCheckFailedException'||attempt===5)throw error
+      await delay(Math.random()*5*2**attempt)
+      continue
+    }
+
+    // Acknowledge the caller. Push only to observers entering, leaving or
+    // watching the changed area. Never expose gateway connection IDs.
+    const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z
+    await Promise.all(roster.map(async recipient=>{
+      const self=recipient===current
+      if(!self&&(!recipient.push||!changed||
+        !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
+      const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
+        .map(({id,x,z})=>({id,x,z}))
+      try{
+        await send(recipient.socket,{action:'world',revision,players,population:roster.length,...(self?{seq:move.seq}:{})})
+      }catch(error){
+        if(self)throw error
+        // A missed peer push is repaired by its next heartbeat.
+        if(error.name!=='GoneException')console.warn('Peer delivery failed',error.name)
+      }
+    }))
+    return
+  }
+}

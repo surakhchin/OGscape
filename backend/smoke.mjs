@@ -45,7 +45,7 @@ async function join(){
     // Stagger the two clients so each sends at most twice a second.
     await delay(250)
     const result=waitFor(ws,'message')
-    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room}))
+    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,push:ws===sockets[1]}))
     const msg=JSON.parse((await result).data)
     if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players)){
       const {action,seq:received,message,requestId,statusCode}=msg??{}
@@ -73,9 +73,13 @@ try{
   const a=await join(), b=await join()
   if((await a(-5)).length)throw Error('Unexpected peer')
   const [first]=await b(-4)
-  if(first?.x!==-5||(await a(-6))[0]?.x!==-4)throw Error('Missing peer')
-  const [moved]=await b(-4)
-  if(moved?.id!==first.id||moved.x!==-6)throw Error('Movement failed')
+  if(first?.x!==-5)throw Error('Missing peer')
+  // B stays idle. Only a server push can deliver A's new position.
+  const [event,seen]=await Promise.all([waitFor(sockets[1],'message'),a(-6)])
+  const update=JSON.parse(event.data)
+  const moved=update.players?.[0]
+  if(seen[0]?.x!==-4||update.action!=='world'||update.seq!==undefined||
+     moved?.id!==first.id||moved.x!==-6)throw Error('Movement push failed: '+event.data.slice(0,300))
   console.log('Two-player WebSocket movement passed')
 }finally{
   for(const ws of sockets)ws.close()

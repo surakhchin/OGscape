@@ -1,4 +1,5 @@
-// One outstanding snapshot at a time. Slow down when alone or stationary.
+// Pushes and acknowledgements can arrive out of order. Only acknowledgements
+// release the next send, and only newer snapshots change the scene.
 export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod')){
  let socket, timer, enabled=false, retries=0
  function stop(){
@@ -22,36 +23,55 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   status('Joining…',true)
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
-  let seq=0, sent, x, z, waiting=false
+  let seq=0, revision=0, sent, x, z, waiting=false, moveInterval=4000
   function sync(){
    if(ws!==socket)return
    if(ws.readyState!==1)return retry()
-   ;({x,z}=hero)
+   x=hero.x
+   z=hero.z
    sent=Date.now()
    waiting=true
    clearTimeout(timer)
    timer=setTimeout(retry,8000)
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z}))
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true}))
+  }
+  function poll(){
+   if(ws!==socket||waiting)return
+   const moved=x!==hero.x||z!==hero.z
+   const interval=moved?moveInterval:15000
+   if(Date.now()-sent>=interval)sync()
+   else timer=setTimeout(poll,100)
   }
   timer=setTimeout(retry,10000)
   ws.onopen=sync
   ws.onclose=ws.onerror=()=>{if(ws===socket)retry()}
   ws.onmessage=({data})=>{
-   if(ws!==socket||!waiting)return
+   if(ws!==socket)return
    let msg
    try{msg=JSON.parse(data)}catch{return}
-   if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players))return
-   waiting=false
-   clearTimeout(timer)
-   retries=0
-   render(msg.players)
-   status('Leave · '+(msg.players.length+1)+' online',true)
-   function poll(){
-    const interval=!msg.players.length?4000:x===hero.x&&z===hero.z?1000:500
-    if(Date.now()-sent>=interval)sync()
-    else timer=setTimeout(poll,100)
+   if(msg?.action==='full'){
+    enabled=false
+    stop()
+    status('Full · Retry',false)
+    return
    }
-   poll()
+   if(msg?.action!=='world'||!Array.isArray(msg.players))return
+   // During a rolling deployment the previous backend only sends replies.
+   const version=msg.revision??msg.seq
+   if(version>revision){
+    revision=version
+    // Leave headroom on the shared 8 requests/sec sync route as the room fills.
+    const budget=Math.ceil((msg.population??2)*1000/6)
+    moveInterval=msg.players.length?Math.max(500,budget):4000
+    render(msg.players)
+    status('Leave · '+msg.players.length+' nearby',true)
+   }
+   if(waiting&&msg.seq===seq){
+    waiting=false
+    clearTimeout(timer)
+    retries=0
+    poll()
+   }
   }
  }
  return {

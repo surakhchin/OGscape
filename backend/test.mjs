@@ -19,7 +19,7 @@ test('connect writes an expiring record and disconnect deletes the same key', as
   assert.ok(Math.abs(Number(put.input.Item.expiresAt.N) - now - 7200) <= 1)
   await handler(event('$disconnect'))
   assert.equal(calls[1].constructor.name, 'DeleteItemCommand')
-  assert.deepEqual(calls[1].input, {TableName:'players', Key:{connectionId:{S:'caller'}}})
+  assert.deepEqual(calls[1].input, {TableName:'players', Key:{connectionId:{S:'caller'}}, ReturnValues:'ALL_OLD'})
 })
 
 test('ping replies only to the gateway-provided caller', async () => {
@@ -37,23 +37,64 @@ test('failed writes do not accept a connection', async () => {
   await assert.rejects(handler(event('$connect')), /write failed/)
 })
 
-test('sync uses caller identity and excludes self, expired records and test rooms', async()=>{
-  const calls=[]
-  const row=(id,ttl=Date.now(),room='world')=>({
-    connectionId:{S:id},playerId:{S:'public-'+id},px:{N:'4'},pz:{N:'2'},
-    expiresAt:{N:String(ttl)},lobby:{S:room}
-  })
-  const handler=createHandler({send(cmd){
-    calls.push(cmd.input)
-    return {Items:[row('caller'),row('other'),row('old',1),row('test',Date.now(),'test')]}
-  }},{send:cmd=>calls.push(cmd.input)},'players')
-  for(const body of ['{','null','{"x":99,"z":0,"seq":1}','{"x":1,"z":0.5,"seq":2}']){
-    assert.equal((await handler({...event('sync'),body})).statusCode,400)
+import {testDb} from './test-db.mjs'
+
+function setup(){
+  const db=testDb(), messages=[]
+  const handler=createHandler(db,{send:({input})=>messages.push([input.ConnectionId,JSON.parse(input.Data)])},'players')
+  const run=(connectionId,routeKey,body)=>handler({requestContext:{connectionId,routeKey},body:JSON.stringify(body)})
+  const join=async(id,x,room='world')=>{
+    await run(id,'$connect')
+    return run(id,'sync',{seq:1,x,z:0,push:true,room,connectionId:'spoof'})
   }
-  assert.equal(calls.length,0)
-  await handler({...event('sync'),body:JSON.stringify({connectionId:'other',x:-5,z:1,seq:1})})
-  assert.equal(calls[0].Key.connectionId.S,'caller')
-  assert.equal(calls[0].ExpressionAttributeValues[':x'].N,'-5')
-  assert.equal(calls[2].ConnectionId,'caller')
-  assert.deepEqual(JSON.parse(calls[2].Data),{action:'world',seq:1,players:[{id:'public-other',x:4,z:2}]})
+  return {db,messages,run,join}
+}
+
+test('idle observer receives nearby joins, movement, range exits and disconnects',async()=>{
+  const {messages,run,join}=setup()
+  await join('a',0)
+  await join('b',1)
+  const view=()=>messages.filter(([id])=>id==='a').map(([,msg])=>msg)
+  const [peer]=view().at(-1).players
+  assert.deepEqual(Object.keys(peer),['id','x','z'])
+  assert.notEqual(peer.id,'b')
+  assert.equal(view().length,2)
+  await join('far',40)
+  await join('isolated',1,'test-'+crypto.randomUUID())
+  const move=(seq,x)=>run('b','sync',{seq,x,z:0,push:true})
+  await move(2,1)
+  assert.equal(view().length,2)
+  await move(3,3)
+  await move(2,2)
+  assert.deepEqual(view().at(-1).players,[{...peer,x:3}])
+  await move(4,26)
+  assert.deepEqual(view().at(-1).players,[])
+  await move(5,2)
+  assert.equal(view().at(-1).players.length,1)
+  await run('b','$disconnect')
+  await move(6,4)
+  assert.deepEqual(view().at(-1).players,[])
+})
+
+test('concurrent updates survive contention and stale players expire',async()=>{
+  const {db,messages,run,join}=setup()
+  await Promise.all([join('a',1),join('b',2)])
+  const row=db.rows.get('room:world')
+  const players=JSON.parse(row.roster.S)
+  assert.equal(players.length,2)
+  players.find(p=>p.socket==='b').until=0
+  row.roster.S=JSON.stringify(players)
+  await run('a','sync',{seq:2,x:1,z:0})
+  assert.deepEqual(messages.at(-1)[1].players,[])
+})
+
+test('invalid coordinates, forged identities and room changes cannot create peers',async()=>{
+  const {db,run,join}=setup()
+  for(const x of [99,1.5,'3',null]){
+    assert.equal((await run('a','sync',{x,z:0,seq:1})).statusCode,400)
+  }
+  assert.equal(db.rows.size,0)
+  await join('a',0)
+  assert.equal((await run('a','sync',{x:1,z:0,seq:1,room:'test-'+crypto.randomUUID()})).statusCode,409)
+  assert.equal(db.rows.size,2)
 })

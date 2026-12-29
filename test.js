@@ -1265,7 +1265,7 @@ import {multiplayer} from './multiplayer.js'
  client.toggle()
  const [ws]=sockets
  ws.onopen()
- assert.deepEqual(ws.data,{action:'sync',seq:1,x:-5,z:0})
+ assert.deepEqual(ws.data,{action:'sync',seq:1,x:-5,z:0,push:true})
  const response={data:JSON.stringify({action:'world',seq:1,players:[{id:'peer',x:3,z:2}]})}
  ws.onmessage(response)
  assert.equal(frames[0][0].id,'peer')
@@ -1278,4 +1278,54 @@ import {multiplayer} from './multiplayer.js'
  client.toggle()
  assert.equal(sockets[1].readyState,3)
  assert.equal(states.at(-1),'Join multiplayer')
+}
+
+// Advance the network clock without waiting for real heartbeat intervals.
+{
+ const original=[Date.now,globalThis.setTimeout,globalThis.clearTimeout]
+ let now=0, timer
+ Date.now=()=>now
+ globalThis.setTimeout=(fn,ms)=>timer={fn,at:now+ms}
+ globalThis.clearTimeout=id=>{if(id===timer)timer=null}
+ function advance(ms){
+  const end=now+ms
+  while(timer&&timer.at<=end){
+   const task=timer
+   timer=null
+   now=task.at
+   task.fn()
+  }
+  now=end
+ }
+ try{
+  const hero={x:0,z:0},frames=[],sent=[]
+  const ws={readyState:1,close(){},send:data=>sent.push(JSON.parse(data))}
+  const client=multiplayer(hero,p=>frames.push(p),()=>{},()=>ws)
+  const receive=(revision,seq,x)=>ws.onmessage({data:JSON.stringify({
+   action:'world',revision,seq,players:[{id:'peer',x,z:0}]
+  })})
+  client.toggle()
+  ws.onopen()
+  receive(2,undefined,2)
+  receive(1,1,1)
+  assert.equal(frames.at(-1)[0].x,2)
+  advance(14999)
+  assert.equal(sent.length,1)
+  advance(1)
+  assert.equal(sent.length,2)
+  receive(3,2,2)
+  hero.x=1
+  advance(300)
+  hero.x=2
+  advance(200)
+  assert.equal(sent.length,3)
+  assert.equal(sent.at(-1).x,2)
+  advance(1000)
+  assert.equal(sent.length,3)
+  receive(4,3,2)
+  client.toggle()
+  assert.equal(timer,null)
+ }finally{
+  [Date.now,globalThis.setTimeout,globalThis.clearTimeout]=original
+ }
 }
