@@ -42,10 +42,16 @@ async function join(){
   await waitFor(ws,'open')
   let seq=0
   return async x=>{
+    // Stagger the two clients so each sends at most twice a second.
+    await delay(250)
     const result=waitFor(ws,'message')
     ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room}))
     const msg=JSON.parse((await result).data)
-    if(msg.action!=='world'||msg.seq!==seq)throw Error('Expected world snapshot')
+    if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players)){
+      const {action,seq:received,message,requestId,statusCode}=msg??{}
+      throw Error('Expected world snapshot for client '+sockets.indexOf(ws)+
+        ' seq '+seq+', got '+JSON.stringify({action,received,message,requestId,statusCode}).slice(0,500))
+    }
     return msg.players
   }
 }
