@@ -1358,3 +1358,38 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
  assert.equal(pos.x,-36)
  assert.equal(advancePeer(a,1000),0)
 }
+
+{
+ const hero={x:0,z:0}
+ const look={kit:'Rune helm|Cloak',hp:20,max:20,level:2}
+ const sent=[]
+ const ws={readyState:1,close(){},send:data=>sent.push(JSON.parse(data))}
+ const client=multiplayer(hero,()=>{},()=>{},()=>ws,()=>[],()=>({...look}))
+ const original=Date.now
+ let clock=0
+ Date.now=()=>clock
+ try{
+  client.toggle()
+  ws.onopen()
+  assert.equal(sent[0].kit,look.kit)
+  function reply(seq){
+   clock+=4100
+   ws.onmessage({data:JSON.stringify({action:'world',seq,revision:seq,players:[]})})
+  }
+  hero.x=1
+  hero.attackEvent={clip:'Bolt',at:performance.now()}
+  reply(1)
+  assert.equal(sent[1].kit,undefined)
+  assert.equal(sent[1].clip,'Bolt')
+  look.kit=''
+  reply(2)
+  assert.equal(sent[2].kit,'')
+  assert.equal(sent[2].clip,undefined)
+  look.hp=12
+  reply(3)
+  assert.equal(sent[3].hp,12)
+ }finally{
+  client.toggle()
+  Date.now=original
+ }
+}

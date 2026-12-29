@@ -85,7 +85,7 @@ export function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[]){
+export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null){
  let socket, timer, enabled=false, retries=0
  function stop(){
   clearTimeout(timer)
@@ -109,6 +109,11 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
+  let lastLook,lastAttack=hero.attackEvent
+  function newAttack(){
+   const event=hero.attackEvent
+   return event&&event!==lastAttack&&performance.now()-event.at<1000?event:undefined
+  }
   function sync(){
    if(ws!==socket)return
    if(ws.readyState!==1)return retry()
@@ -120,12 +125,21 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    waiting=true
    clearTimeout(timer)
    timer=setTimeout(retry,8000)
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps}))
+   const look=appearance()
+   const kit=look?.kit!==lastLook?.kit?look?.kit:undefined
+   const clip=newAttack()?.clip
+   lastLook=look
+   lastAttack=hero.attackEvent
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
+    kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
    if(ws!==socket||waiting)return
    const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
-   const interval=moved?moveInterval:15000
+   const look=appearance()
+   const changed=look&&(look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
+    look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
+   const interval=moved||changed?moveInterval:15000
    if(Date.now()-sent>=interval)sync()
    else timer=setTimeout(poll,100)
   }

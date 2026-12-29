@@ -116,3 +116,28 @@ test('turns and canceled paths reach idle peers, malformed motion is rejected',a
   }
   assert.equal(view().seq,4)
 })
+
+test('appearance persists across moves, changes while idle and clears on unequip',async()=>{
+  const {messages,run,join}=setup()
+  await join('a',0)
+  await join('b',1)
+  const send=(seq,extra)=>run('b','sync',{seq,x:1,z:0,push:true,hp:19,max:20,level:3,...extra})
+  const view=()=>messages.filter(([id])=>id==='a').at(-1)[1].players[0]
+  const kit='Dragon scimitar|Rune shield|Helm|Cloak'
+  await send(2,{kit,inventory:['coins']})
+  assert.equal(view().kit,kit)
+  assert.equal(view().inventory,undefined)
+  await send(3,{x:2})
+  assert.equal(view().kit,kit)
+  await send(4,{x:2,clip:'Melee:Accurate'})
+  assert.deepEqual(view().attack,{seq:4,clip:'Melee:Accurate'})
+  await send(5,{x:2,hp:12})
+  assert.equal(view().hp,12)
+  assert.equal(view().attack.seq,4)
+  await send(6,{x:2,hp:12,kit:''})
+  assert.equal(view().kit,'')
+  for(const bad of [{kit:{}},{kit:'x'.repeat(161)},{level:101},{hp:21},{clip:['Bolt']}]){
+    assert.equal((await send(7,bad)).statusCode,400)
+  }
+  assert.equal(view().seq,6)
+})

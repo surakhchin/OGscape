@@ -45,7 +45,9 @@ async function join(){
     // Stagger the two clients so each sends at most twice a second.
     await delay(250)
     const result=waitFor(ws,'message')
-    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,steps:x===-6?'WN':'',heading:-1.5,push:ws===sockets[1]}))
+    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room,
+      kit:seq===1?'Rune storm staff|Cloak':undefined,hp:18,max:20,level:2,
+      clip:x===-6?'Bolt':undefined,steps:x===-6?'WN':'',heading:-1.5,push:ws===sockets[1]}))
     const msg=JSON.parse((await result).data)
     if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players)){
       const {action,seq:received,message,requestId,statusCode}=msg??{}
@@ -79,8 +81,10 @@ try{
   const update=JSON.parse(event.data)
   const moved=update.players?.[0]
   if(seen[0]?.x!==-4||update.action!=='world'||update.seq!==undefined||
-     moved?.id!==first.id||moved.x!==-6||moved.heading!==-1.5||moved.steps!=='WN')throw Error('Movement push failed: '+event.data.slice(0,300))
-  console.log('Two-player WebSocket movement passed')
+     moved?.id!==first.id||moved.x!==-6||moved.heading!==-1.5||moved.steps!=='WN'||
+     moved.kit!=='Rune storm staff|Cloak'||moved.hp!==18||moved.level!==2||
+     moved.attack?.clip!=='Bolt')throw Error('Movement push failed: '+event.data.slice(0,300))
+  console.log('Two-player WebSocket movement, equipment and attack passed')
 }finally{
   for(const ws of sockets)ws.close()
 }

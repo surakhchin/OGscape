@@ -622,35 +622,6 @@ function makeEnemy([name,role,x,z,hp]){
 }
 const enemies=spawns.map(makeEnemy)
 let bot=enemies[0]
-const gear={},strings=[]
-for(const name of [...weapons,'Shield']){
- const group=gear[name]=new T.Group()
- hero.elbows[name==='Shield'?1:0].add(group)
- group.position.y=-.30
- if(name==='Shield'){
-  shape(.14,.05,0,.81,.09,.81,0xdca652,group,band).rotation.z=Math.PI/2
-  shape(.19,.05,0,.14,.72,.72,0x587796,group,oval)
-  shape(.26,.05,0,.13,.22,.22,0xdca652,group,oval)
- }else if(name==='Staff'){
-  shape(0,.38,.12,.09,1.75,.09,0xa56939,group,band)
-  shape(0,1.32,.12,.34,.34,.34,0x54dffb,group,stone)
- }else if(name==='Bow'){
-  const curve=new T.CatmullRomCurve3([-1,-.65,0,.65,1].map(t=>new T.Vector3(0,t*.64,.17-.29*t*t)))
-  shape(0,0,0,1,1,1,0xd29348,group,new T.TubeGeometry(curve,14,.042,6,false))
-  for(const i of [-1,1])strings.push(shape(0,i*.32,-.12,.025,.64,.025,0xf0e9d8,group))
- }else{
-  shape(0,0,.54,.12,.075,.91,0xe4faff,group)
-  shape(0,0,.12,.37,.1,.1,0xe9ad43,group)
- }
-}
-const helm=new T.Group(),cloak=new T.Group()
-hero.head.add(helm);hero.body.add(cloak)
-shape(0,.156,-.018,.47,.232,.51,0x7792a8,helm,dome)
-shape(0,.067,-.018,.475,.04,.522,0xdca652,helm,band)
-shape(0,.265,-.04,.047,.094,.374,0x96392a,helm,oval)
-cloak.position.set(0,1.38,-.2)
-shape(0,-.51,0,.64,1.02,.094,0x7f2942,cloak,skirt)
-shape(0,-1,0,.646,.035,.098,0xe7b963,cloak,band)
 const marker=new T.Group()
 scene.add(marker);marker.visible=false
 const gold=new T.MeshBasicMaterial({color:0xffe054,depthTest:false})
@@ -663,97 +634,135 @@ for(const angle of [-Math.PI/4,Math.PI/4]){
  }
 }
 let clicked=0
-const worn={
- Mail:[shape(0,1.158,0,.59,.533,.421,0x889cb4,hero.body,tunic)],
- Greaves:hero.legs.map(leg=>shape(0,-.235,0,.229,.38,.262,0x687e94,leg,limb)),
- Boots:hero.knees.map(knee=>shape(0,-.34,.05,.218,.203,.343,0x321d16,knee,boot))
-}
-// Isolate fitted metal colors from shared terrain and NPC materials.
-const blade=gear['Steel sword'].children[0]
-// A flared, swept blade with a bright cutting edge on both faces.
-const scimitar=new T.Group()
-gear['Steel sword'].add(scimitar)
-function sweptBlade(points,depth,color){
- const contour=new T.Shape(points.map(([x,z])=>new T.Vector2(x,z)))
- const geometry=new T.ExtrudeGeometry(contour,{depth,bevelEnabled:false})
- const mesh=shape(0,depth/2,0,1,1,1,color,scimitar,geometry)
- mesh.rotation.x=Math.PI/2
- return mesh
-}
-const spine=[[-.055,.14],[-.052,.38],[-.025,.58],[.03,.77],[.125,.93],[.26,1.06],[.41,1.14]]
-const scimitarMetal=sweptBlade([...spine,[.29,.95],[.248,.8],[.235,.68],[.153,.53],[.085,.34],[.055,.14]],.064,0xe4faff)
-sweptBlade([...spine,[.136,.897],[.064,.75],[.008,.568],[-.026,.37],[-.04,.14]],.069,0xffefd3)
-shape(0,0,-.035,.074,.072,.29,0x532c24,scimitar)
-shape(0,0,-.185,.12,.112,.112,0xe9ad43,scimitar,stone)
-shape(0,0,.127,.16,.125,.15,0xe9ad43,scimitar,stone)
-const axeHead=shape(0,0,.84,.56,.14,.44,0xcedae5,gear['Steel sword'],stone)
-// Both hands follow a common grip in torso space.
-const twoHander=new T.Group()
-hero.body.add(twoHander)
-twoHander.visible=false
-const swordSteel=[
- shape(0,.665,0,.272,.86,.106,0xe4faff,twoHander,new T.CylinderGeometry(.32,.5,1,4)),
- shape(0,1.195,0,.174,.20,.068,0xe4faff,twoHander,new T.ConeGeometry(.5,1,4))
-]
-shape(0,0,0,.072,.44,.072,0x492a24,twoHander,band)
-for(let i=-3;i<=3;i++)shape(0,i*.056,0,.078,.012,.078,0x975739,twoHander,band)
-shape(0,-.235,0,.125,.15,.125,0xe9ad43,twoHander,stone)
-shape(0,.222,0,.29,.085,.095,0xe9ad43,twoHander)
-for(const side of [-1,1]){
- shape(side*.214,.19,0,.19,.057,.074,0xdca652,twoHander).rotation.z=-side*.34
- shape(side*.302,.159,0,.077,.086,.084,0xe9ad43,twoHander,stone)
- shape(0,.602,side*.045,.026,.68,.012,0x587796,twoHander)
-}
-shape(0,.24,0,.14,.17,.134,0x587796,twoHander,stone)
-function poseTwoHander(clip,elapsed,walk){
- const [pitch,angle,height,z]=swordGrip(clip,elapsed)
- const lean=angle+.045*walk
- const y=height+.016*Math.abs(walk)
- twoHander.rotation.set(pitch,0,lean)
- twoHander.position.set(0,y,z)
- // Solve each arm from the shoulder to its own point on the handle.
- for(let i=0;i<2;i++){
-  const arm=hero.arms[i],offset=i?-.09:.09
-  const dx=-offset*Math.sin(lean)-arm.position.x
-  const dy=y+offset*Math.cos(lean)*Math.cos(pitch)-arm.position.y
-  const dz=z+offset*Math.cos(lean)*Math.sin(pitch)
-  const reach=Math.min(.592,Math.hypot(dx,dy,dz))
-  const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
-  const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
-  arm.rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
-  hero.elbows[i].rotation.x=-bend
+// Share immutable geometry. Each player owns its pose and tinted materials.
+const kitGeometry={}
+function createKit(owner){
+ const gear={},strings=[]
+ for(const name of [...weapons,'Shield']){
+  const group=gear[name]=new T.Group()
+  owner.elbows[name==='Shield'?1:0].add(group)
+  group.position.y=-.30
+  if(name==='Shield'){
+   shape(.14,.05,0,.81,.09,.81,0xdca652,group,band).rotation.z=Math.PI/2
+   shape(.19,.05,0,.14,.72,.72,0x587796,group,oval)
+   shape(.26,.05,0,.13,.22,.22,0xdca652,group,oval)
+  }else if(name==='Staff'){
+   shape(0,.38,.12,.09,1.75,.09,0xa56939,group,band)
+   shape(0,1.32,.12,.34,.34,.34,0x54dffb,group,stone)
+  }else if(name==='Bow'){
+   const curve=new T.CatmullRomCurve3([-1,-.65,0,.65,1].map(t=>new T.Vector3(0,t*.64,.17-.29*t*t)))
+   shape(0,0,0,1,1,1,0xd29348,group,kitGeometry.bow??=new T.TubeGeometry(curve,14,.042,6,false))
+   for(const i of [-1,1])strings.push(shape(0,i*.32,-.12,.025,.64,.025,0xf0e9d8,group))
+  }else{
+   shape(0,0,.54,.12,.075,.91,0xe4faff,group)
+   shape(0,0,.12,.37,.1,.1,0xe9ad43,group)
+  }
  }
-}
-const tinted={
- ...worn,Helm:[helm.children[0]],Shield:[gear.Shield.children[1]],
- 'Steel sword':[blade,axeHead,scimitarMetal,...swordSteel],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
-}
-for(const meshes of Object.values(tinted))for(const mesh of meshes){
- mesh.material=mesh.material.clone()
- mesh.baseTint=mesh.material.color.getHex()
-}
-function updateKit(){
- for(const [slot,meshes] of Object.entries(tinted)){
-  const spec=catalog[duel.fitted[slot]]
-  for(const mesh of meshes)mesh.material.color.set(spec?.color??mesh.baseTint)
+ const helm=new T.Group(),cloak=new T.Group()
+ owner.head.add(helm);owner.body.add(cloak)
+ shape(0,.156,-.018,.47,.232,.51,0x7792a8,helm,dome)
+ shape(0,.067,-.018,.475,.04,.522,0xdca652,helm,band)
+ shape(0,.265,-.04,.047,.094,.374,0x96392a,helm,oval)
+ cloak.position.set(0,1.38,-.2)
+ shape(0,-.51,0,.64,1.02,.094,0x7f2942,cloak,skirt)
+ shape(0,-1,0,.646,.035,.098,0xe7b963,cloak,band)
+ const worn={
+  Mail:[shape(0,1.158,0,.59,.533,.421,0x889cb4,owner.body,tunic)],
+  Greaves:owner.legs.map(leg=>shape(0,-.235,0,.229,.38,.262,0x687e94,leg,limb)),
+  Boots:owner.knees.map(knee=>shape(0,-.34,.05,.218,.203,.343,0x321d16,knee,boot))
  }
- const type=catalog[duel.fitted['Steel sword']]?.type
- scimitar.visible=type==='scimitar'
- blade.visible=!scimitar.visible
- axeHead.visible=type==='axe'
- blade.scale.x=axeHead.visible?.07:.12
- blade.scale.z=({shortsword:.67,longsword:1.12})[type]||.91
- blade.position.z=.09+blade.scale.z/2
- gear.Bow.scale.y=({shortbow:.8,longbow:1.32})[catalog[duel.fitted.Bow]?.type]||1
+ // Isolate fitted metal colors from shared terrain and NPC materials.
+ const blade=gear['Steel sword'].children[0]
+ // A flared, swept blade with a bright cutting edge on both faces.
+ const scimitar=new T.Group()
+ gear['Steel sword'].add(scimitar)
+ function sweptBlade(points,depth,color){
+  const contour=new T.Shape(points.map(([x,z])=>new T.Vector2(x,z)))
+  const geometry=kitGeometry[depth]??=new T.ExtrudeGeometry(contour,{depth,bevelEnabled:false})
+  const mesh=shape(0,depth/2,0,1,1,1,color,scimitar,geometry)
+  mesh.rotation.x=Math.PI/2
+  return mesh
+ }
+ const spine=[[-.055,.14],[-.052,.38],[-.025,.58],[.03,.77],[.125,.93],[.26,1.06],[.41,1.14]]
+ const scimitarMetal=sweptBlade([...spine,[.29,.95],[.248,.8],[.235,.68],[.153,.53],[.085,.34],[.055,.14]],.064,0xe4faff)
+ sweptBlade([...spine,[.136,.897],[.064,.75],[.008,.568],[-.026,.37],[-.04,.14]],.069,0xffefd3)
+ shape(0,0,-.035,.074,.072,.29,0x532c24,scimitar)
+ shape(0,0,-.185,.12,.112,.112,0xe9ad43,scimitar,stone)
+ shape(0,0,.127,.16,.125,.15,0xe9ad43,scimitar,stone)
+ const axeHead=shape(0,0,.84,.56,.14,.44,0xcedae5,gear['Steel sword'],stone)
+ // Both hands follow a common grip in torso space.
+ const twoHander=new T.Group()
+ owner.body.add(twoHander)
+ twoHander.visible=false
+ const swordSteel=[
+  shape(0,.665,0,.272,.86,.106,0xe4faff,twoHander,kitGeometry.steel??=new T.CylinderGeometry(.32,.5,1,4)),
+  shape(0,1.195,0,.174,.20,.068,0xe4faff,twoHander,kitGeometry.tip??=new T.ConeGeometry(.5,1,4))
+ ]
+ shape(0,0,0,.072,.44,.072,0x492a24,twoHander,band)
+ for(let i=-3;i<=3;i++)shape(0,i*.056,0,.078,.012,.078,0x975739,twoHander,band)
+ shape(0,-.235,0,.125,.15,.125,0xe9ad43,twoHander,stone)
+ shape(0,.222,0,.29,.085,.095,0xe9ad43,twoHander)
+ for(const side of [-1,1]){
+  shape(side*.214,.19,0,.19,.057,.074,0xdca652,twoHander).rotation.z=-side*.34
+  shape(side*.302,.159,0,.077,.086,.084,0xe9ad43,twoHander,stone)
+  shape(0,.602,side*.045,.026,.68,.012,0x587796,twoHander)
+ }
+ shape(0,.24,0,.14,.17,.134,0x587796,twoHander,stone)
+ function poseTwoHander(clip,elapsed,walk){
+  const [pitch,angle,height,z]=swordGrip(clip,elapsed)
+  const lean=angle+.045*walk
+  const y=height+.016*Math.abs(walk)
+  twoHander.rotation.set(pitch,0,lean)
+  twoHander.position.set(0,y,z)
+  // Solve each arm from the shoulder to its own point on the handle.
+  for(let i=0;i<2;i++){
+   const arm=owner.arms[i],offset=i?-.09:.09
+   const dx=-offset*Math.sin(lean)-arm.position.x
+   const dy=y+offset*Math.cos(lean)*Math.cos(pitch)-arm.position.y
+   const dz=z+offset*Math.cos(lean)*Math.sin(pitch)
+   const reach=Math.min(.592,Math.hypot(dx,dy,dz))
+   const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
+   const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
+   arm.rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
+   owner.elbows[i].rotation.x=-bend
+  }
+ }
+ const tinted={
+  ...worn,Helm:[helm.children[0]],Shield:[gear.Shield.children[1]],
+  'Steel sword':[blade,axeHead,scimitarMetal,...swordSteel],Staff:[gear.Staff.children[1]],Bow:[gear.Bow.children[0]]
+ }
+ for(const meshes of Object.values(tinted))for(const mesh of meshes){
+  mesh.material=mesh.material.clone()
+  mesh.baseTint=mesh.material.color.getHex()
+ }
+ function updateKit(duel){
+  for(const [slot,meshes] of Object.entries(tinted)){
+   const spec=catalog[duel.fitted[slot]]
+   for(const mesh of meshes)mesh.material.color.set(spec?.color??mesh.baseTint)
+  }
+  const type=catalog[duel.fitted['Steel sword']]?.type
+  scimitar.visible=type==='scimitar'
+  blade.visible=!scimitar.visible
+  axeHead.visible=type==='axe'
+  blade.scale.x=axeHead.visible?.07:.12
+  blade.scale.z=({shortsword:.67,longsword:1.12})[type]||.91
+  blade.position.z=.09+blade.scale.z/2
+  gear.Bow.scale.y=({shortbow:.8,longbow:1.32})[catalog[duel.fitted.Bow]?.type]||1
+ }
+ // Starfire is a magical ranged item with a separate shoulder pose.
+ const launcher=new T.Group()
+ owner.body.add(launcher)
+ for(const [z,width,length,color] of [[0,.49,1.56,0x304154],[-.71,.59,.24,0x85472e],[.72,.63,.32,0xd28a35],[.9,.51,.08,0x1e2330],[.95,.33,.05,0xffbe43]]){
+  shape(0,0,z,width,length,width,color,launcher,band).rotation.x=Math.PI/2
+ }
+ for(const z of [-.48,.27,.53])shape(0,0,z,.54,.085,.54,0x5eeaff,launcher,band).rotation.x=Math.PI/2
+ shape(-.24,0,.02,.14,.26,.28,0xff9a28,launcher,stone)
+ function dispose(){
+  for(const meshes of Object.values(tinted))for(const mesh of meshes)mesh.material.dispose()
+ }
+ return {gear,strings,worn,helm,cloak,twoHander,launcher,poseTwoHander,updateKit,dispose}
 }
-// Starfire is a magical ranged item with a separate shoulder pose.
-const launcher=new T.Group()
-hero.body.add(launcher)
-for(const [z,width,length,color] of [[0,.49,1.56,0x304154],[-.71,.59,.24,0x85472e],[.72,.63,.32,0xd28a35],[.9,.51,.08,0x1e2330],[.95,.33,.05,0xffbe43]]){
- shape(0,0,z,width,length,width,color,launcher,band).rotation.x=Math.PI/2
-}
-for(const z of [-.48,.27,.53])shape(0,0,z,.54,.085,.54,0x5eeaff,launcher,band).rotation.x=Math.PI/2
-shape(-.24,0,.02,.14,.26,.28,0xff9a28,launcher,stone)
+hero.kit=createKit(hero)
 const bursts=[]
 function starBurst(at,now){
  const burst=new T.Group()
@@ -779,6 +788,7 @@ function animate(a,b,kind,damage,maximum,absorbed,special){
   a.clip=['Fist:Jab','Fist:Hook','Fist:Uppercut'][a.punchIndex||0]
   a.punchIndex=((a.punchIndex||0)+1)%3
  }
+ if(a===hero)hero.attackEvent={clip:a.clip,at:now}
  const release=clips[a.clip][1]
  const charging=special==='Charge'&&a.dash
  if(charging)a.start=a.dash.start+a.dash.duration-release
@@ -1222,7 +1232,7 @@ function refresh(){
  if(state===previous)return
  previous=state
  for(const pile of lootLabels.keys())showLoot(pile)
- updateKit()
+ hero.kit.updateKit(duel)
  for(const b of tabs)b.classList.toggle('active',tab===b.textContent)
  ui('itemTools').hidden=!tab
  ui('itemTools').classList.toggle('hideOnly',tab!=='Items')
@@ -2193,7 +2203,10 @@ function pose(a,now,dt){
  a.arms[1].rotation.set(walk*.36-guarding*.71+.13,0,m.brace*.79+.06,'XYZ')
  a.elbows[0].rotation.x=-.31-attacking*.24-.11*a.moving
  a.elbows[1].rotation.x=-.31-guarding*.29-.11*a.moving
- if(a===hero){
+ a.blade.visible=!a.kit&&a.role!=='mage'&&melee&&elapsed<clips[clip][0]
+ if(a.kit){
+  const {gear,strings,worn,helm,cloak,twoHander,launcher,poseTwoHander}=a.kit
+  const outfit=a===hero?duel:a.outfit
   if(clip.startsWith('Fist:')&&elapsed<clips[clip][0]){
    a.elbows[0].rotation.x+=m.extend
    a.arms[0].rotation.y=m.sweep
@@ -2206,16 +2219,13 @@ function pose(a,now,dt){
    part.rotation.x=(i?1:-1)*Math.atan2(.38*draw,.64)
    part.scale.y=Math.hypot(.64,.38*draw)/.64
   })
- }
- a.blade.visible=a!==hero&&a.role!=='mage'&&melee&&elapsed<clips[clip][0]
- if(a===hero){
-  for(const [name,parts] of Object.entries(worn))for(const m of parts)m.visible=duel.armor[name]
-  helm.visible=duel.armor.Helm
-  cloak.visible=duel.armor.Cloak
+  for(const [name,parts] of Object.entries(worn))for(const m of parts)m.visible=outfit.armor[name]
+  helm.visible=outfit.armor.Helm
+  cloak.visible=outfit.armor.Cloak
   cloak.rotation.x=.14+a.moving*.25+walk*.09
-  twoHander.visible=duel.weaponSpec?.type==='two-handed sword'
+  twoHander.visible=outfit.weaponSpec?.type==='two-handed sword'
   if(twoHander.visible)poseTwoHander(clip,elapsed,walk)
-  launcher.visible=duel.launching
+  launcher.visible=outfit.launching
   if(launcher.visible){
    const kick=clip.startsWith('Bow:')?Math.max(0,1-Math.abs(elapsed-clips[clip][1]-45)/135):0
    launcher.position.set(-.37,1.54,-kick*.2)
@@ -2226,7 +2236,7 @@ function pose(a,now,dt){
    a.elbows[1].rotation.x=-.46
   }
   for(const [name,model] of Object.entries(gear)){
-   model.visible=name==='Shield'?duel.shield:name===duel.weapon&&!duel.launching&&!twoHander.visible
+   model.visible=name==='Shield'?outfit.shield:name===outfit.weapon&&!outfit.launching&&!twoHander.visible
    if(name==='Bow'||name==='Staff')model.rotation.x=-a.arms[0].rotation.x-a.elbows[0].rotation.x+(name==='Staff'?(melee?m.arm:m.wrist):0)
   }
  }
@@ -2234,11 +2244,34 @@ function pose(a,now,dt){
  if(!a.splat.hidden)project(a.splat,pos,1.9+(now-a.hurt)/650)
 }
 // Visitors share the walking rig but never enter combat, picking or save state.
+// Only currently visible slots cross the network. Never serialize the save.
+function publicAppearance(){
+ const slots=[duel.weapon,duel.shield&&'Shield',...Object.keys(duel.armor).filter(slot=>duel.armor[slot])]
+ const kit=slots.filter(Boolean).map(slot=>duel.fitted[slot]||slot).join('|')
+ return {kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
+}
+function visitorOutfit(kit){
+ const outfit={armor:{Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false},fitted:{},shield:false,weapon:null}
+ for(const item of kit.split('|')){
+  const spec=Object.hasOwn(catalog,item)?catalog[item]:null
+  const slot=spec?.slot??item
+  if(weapons.includes(slot))outfit.weapon=slot
+  else if(slot==='Shield')outfit.shield=true
+  else if(Object.hasOwn(outfit.armor,slot))outfit.armor[slot]=true
+  else continue
+  if(spec)outfit.fitted[slot]=item
+ }
+ outfit.weaponSpec=catalog[outfit.fitted[outfit.weapon]]
+ outfit.launching=outfit.weaponSpec?.type==='rocket'
+ if(outfit.weapon==='Bow'||outfit.weaponSpec?.two)outfit.shield=false
+ return outfit
+}
 const visitors=new Map()
 function showVisitors(players){
  const ids=new Set(players.map(p=>p.id))
  for(const [id,a] of visitors)if(!ids.has(id)){
   scene.remove(a.model)
+  a.kit.dispose()
   a.label.remove()
   a.splat.remove()
   visitors.delete(id)
@@ -2248,13 +2281,27 @@ function showVisitors(players){
   let a=visitors.get(id)
   if(!a){
    a=actor(x,0x199e88,false)
+   a.kit=createKit(a)
    a.model.position.set(x,.1,z)
    a.label=document.createElement('div')
    a.label.className='enemyTag peer'
    a.label.hidden=true
-   a.label.textContent='Player '+id.slice(0,4).toUpperCase()
    document.body.append(a.label)
    visitors.set(id,a)
+  }
+  const {kit='',level,hp,max,attack}=player
+  if(a.lastKit!==kit){
+   a.lastKit=kit
+   a.outfit=visitorOutfit(kit)
+   a.kit.updateKit(a.outfit)
+  }
+  const caption='Player '+id.slice(0,4).toUpperCase()+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
+  if(a.label.textContent!==caption)a.label.textContent=caption
+  if(attack&&attack.seq!==a.lastAttack&&Object.hasOwn(clips,attack.clip)){
+   a.lastAttack=attack.seq
+   a.clip=attack.clip
+   a.kind=a.clip.split(':')[0]
+   a.start=performance.now()
   }
   setPeerMotion(a,player)
  }
@@ -2263,7 +2310,7 @@ const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
-},undefined,()=>path)
+},undefined,()=>path,publicAppearance)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

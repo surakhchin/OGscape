@@ -28,7 +28,13 @@ export function createHandler(db, gateway, table) {
       case 'sync': {
         let data
         try { data = JSON.parse(body) } catch { return {statusCode:400} }
-        const {x,z,seq,room='world',heading,steps=''} = data ?? {}
+        const {x,z,seq,room='world',heading,steps='',kit,clip,hp,max,level} = data ?? {}
+        // Cosmetic hints only. No inventory, damage, or target data is accepted.
+        if(kit!==undefined&&(typeof kit!=='string'||kit.length>160||!/^[a-zA-Z |\-]*$/.test(kit)))return {statusCode:400}
+        if(clip!==undefined&&(typeof clip!=='string'||!/^[A-Za-z: ]{1,24}$/.test(clip)))return {statusCode:400}
+        if([hp,max,level].some(n=>n!==undefined)&&
+          (!Number.isInteger(level)||level<1||level>99||!Number.isInteger(max)||max<1||max>216||
+           !Number.isInteger(hp)||hp<0||hp>max))return {statusCode:400}
         if (!Number.isInteger(x) || !Number.isInteger(z) || x < -76 || x > 50 ||
             z < -44 || z > 44 || !Number.isSafeInteger(seq) || seq < 1 ||
             (heading!==undefined&&(!Number.isFinite(heading)||Math.abs(heading)>Math.PI))||
@@ -49,7 +55,7 @@ export function createHandler(db, gateway, table) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,push:data.push===true},send)
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,push:data.push===true},send)
         break
       }
       default:

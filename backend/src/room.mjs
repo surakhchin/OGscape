@@ -29,7 +29,13 @@ export async function changeRoom(db, table, room, caller, move, send){
       await send(caller,{action:'full'})
       return
     }
-    const current=move&&{...move,socket:caller,until:now+35}
+    const current=move&&{...move,socket:caller,until:now+35,kit:move.kit??previous?.kit}
+    if(current){
+      // Retain a short-lived animation ID across overlapping snapshots.
+      if(move.clip)current.attack={seq:move.seq,clip:move.clip,until:Date.now()+900}
+      else if(previous?.attack?.until>Date.now())current.attack=previous.attack
+      delete current.clip
+    }
     const roster=current?[...peers,current]:peers
     try{
       await db.send(new PutItemCommand({
@@ -48,13 +54,18 @@ export async function changeRoom(db, table, room, caller, move, send){
     // Acknowledge the caller. Push only to observers entering, leaving or
     // watching the changed area. Never expose gateway connection IDs.
     const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z||
-      previous.heading!==current.heading||previous.steps!==current.steps
+      previous.heading!==current.heading||previous.steps!==current.steps||
+      previous.kit!==current.kit||previous.level!==current.level||previous.hp!==current.hp||
+      previous.max!==current.max||!!move.clip
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
       if(!self&&(!recipient.push||!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
-        .map(({id,x,z,heading,steps,seq})=>({id,x,z,heading,steps,seq}))
+        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack})=>({
+          id,x,z,heading,steps,seq,kit,hp,max,level,
+          attack:attack?.until>Date.now()?{clip:attack.clip,seq:attack.seq}:undefined
+        }))
       try{
         await send(recipient.socket,{action:'world',revision,players,population:roster.length,...(self?{seq:move.seq}:{})})
       }catch(error){
