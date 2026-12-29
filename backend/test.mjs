@@ -39,11 +39,14 @@ test('failed writes do not accept a connection', async () => {
 
 import {testDb} from './test-db.mjs'
 
-function setup(wake){
+// Isolated API fixtures can place actors directly. Production movement
+// tests and worker tests use the actual world spawn and timer code.
+const fixture='test-'+crypto.randomUUID()
+function setup(wake,defaultRoom=wake?'world':fixture){
   const db=testDb(), messages=[]
   const handler=createHandler(db,{send:({input})=>messages.push([input.ConnectionId,JSON.parse(input.Data)])},'players',wake)
-  const run=(connectionId,routeKey,body)=>handler({requestContext:{connectionId,routeKey},body:JSON.stringify(body)})
-  const join=async(id,x,room='world')=>{
+  const run=(connectionId,routeKey,body)=>handler({requestContext:{connectionId,routeKey},body:JSON.stringify(body&&{room:defaultRoom,...body})})
+  const join=async(id,x,room=defaultRoom)=>{
     await run(id,'$connect')
     return run(id,'sync',{seq:1,x,z:0,push:true,room,connectionId:'spoof'})
   }
@@ -79,7 +82,7 @@ test('idle observer receives nearby joins, movement, range exits and disconnects
 test('concurrent updates survive contention and stale players expire',async()=>{
   const {db,messages,run,join}=setup()
   await Promise.all([join('a',1),join('b',2)])
-  const row=db.rows.get('room:world')
+  const row=db.rows.get('room:'+fixture)
   const players=JSON.parse(row.roster.S)
   assert.equal(players.length,2)
   players.find(p=>p.socket==='b').until=0
@@ -184,7 +187,7 @@ test('one shared kill, contested pickup, respawn and stale life rejection',async
   assert.equal(replies(3).filter(m=>m.receipt.loot?.Coins===30).length,1)
   assert.equal(replies(3).filter(m=>m.receipt.loot===null).length,1)
   assert.equal(messages.at(-1)[1].scene.drops.length,0)
-  const row=db.rows.get('room:world'),state=JSON.parse(row.scene.S)
+  const row=db.rows.get('room:'+fixture),state=JSON.parse(row.scene.S)
   state.npcs[0].revive=Date.now()-1
   row.scene.S=JSON.stringify(state)
   await sync('a',4,{hits:[hit]})
@@ -276,7 +279,7 @@ test('Open attacks lock three rounds and support retreat and pursuit',async()=>{
   assert.equal(last('a').x,6)
   assert.equal(last('a').bout.rounds,1)
   const advance=()=>{
-    const row=db.rows.get('room:world'),players=JSON.parse(row.roster.S)
+    const row=db.rows.get('room:'+fixture),players=JSON.parse(row.roster.S)
     for(const p of players){p.bout.next=0;p.bout.reload=0}
     row.roster.S=JSON.stringify(players)
   }
@@ -394,6 +397,13 @@ test('a defender can run to safety before melee contact',()=>{
   assert.equal(q.hp,40)
 })
 
+function place(db,id,x){
+  const row=db.rows.get('room:world')
+  const roster=JSON.parse(row.roster.S)
+  roster.find(p=>p.socket===id).x=x
+  row.roster.S=JSON.stringify(roster)
+}
+
 import {runSimulation} from './src/worker.mjs'
 import {changeRoom} from './src/room.mjs'
 import {schedule,tickAt} from './src/simulation.mjs'
@@ -402,6 +412,7 @@ test('idle rooms stay asleep, NPC respawns without input and the worker releases
   const events=[],frames=[]
   const {db,join,run}=setup(event=>events.push(event))
   await join('a',4)
+  place(db,'a',4)
   assert.equal(events.length,0)
   await run('a','sync',{x:4,z:0,seq:2,push:true,hits:[{id:0,life:0,kind:'Melee',damage:20}]})
   assert.equal(events.length,1)
@@ -425,6 +436,7 @@ test('competing workers and duplicate inputs cannot double advance a locked roun
   const {db,join,run,messages}=setup(e=>events.push(e))
   await join('a',6)
   await join('b',7)
+  place(db,'a',6);place(db,'b',7)
   const sync=(id,seq,extra)=>run(id,'sync',{seq,x:id==='a'?6:7,z:0,push:true,
     hp:90,max:90,level:10,pvp:profile(extra)})
   await sync('b',2)
@@ -452,6 +464,7 @@ test('a missed wake or timed handoff replaces the ticket and fences old invocati
   const events=[]
   const {db,join,run}=setup(e=>events.push(e))
   await join('a',4)
+  place(db,'a',4)
   await run('a','sync',{x:4,z:0,seq:2,push:true,hits:[{id:0,life:0,kind:'Melee',damage:20}]})
   const row=()=>db.rows.get('room:world')
   const lease=JSON.parse(row().lease.S)
@@ -475,6 +488,7 @@ test('last disconnect cancels pending work and private test rooms never launch w
   await run('test','sync',{...hit,room})
   assert.equal(events.length,0)
   await join('a',4)
+  place(db,'a',4)
   await run('a','sync',hit)
   assert.equal(events.length,1)
   await run('a','$disconnect')
@@ -483,4 +497,96 @@ test('last disconnect cancels pending work and private test rooms never launch w
   await runSimulation(events[0],{awsRequestId:'late',getRemainingTimeInMillis:()=>50000},
     db,'players',assert.fail,Date.now,assert.fail)
   assert.equal(db.rows.get('room:world'),row)
+})
+
+test('world ignores supplied origins and paths, moves on deadlines and pushes range exits',async()=>{
+  const events=[]
+  const {db,run,join,messages}=setup(e=>events.push(e))
+  await join('a',45)
+  await join('b',30)
+  const last=id=>messages.filter(([to])=>to===id).at(-1)[1]
+  assert.deepEqual(last('a').self,{x:-5,z:0,seq:1,goal:null})
+  const sync=(seq,extra)=>run('a','sync',{seq,x:45,z:0,steps:'EEEE',push:true,...extra})
+  for(const walk of [{x:0,z:5},{x:-8,z:3},{x:51,z:0},{x:1.1,z:0},'bad']){
+    assert.equal((await sync(2,{walk})).statusCode,400)
+  }
+  await sync(2,{})
+  assert.equal(last('a').self.x,-5)
+  await sync(3,{walk:{x:21,z:0}})
+  assert.equal(last('a').self.x,-4)
+  assert.equal(last('b').players[0].x,-4)
+  assert.equal(events.length,1)
+  let now=last('a').serverTime
+  const push=(id,msg)=>messages.push([id,msg])
+  const worker={ticket:events[0].ticket,owner:'clock'}
+  const step=()=>changeRoom(db,'players','world',null,null,push,{worker,clock:()=>now})
+  now+=199
+  assert.equal(await step(),1)
+  assert.equal(last('a').self.x,-4)
+  let prev=last('a').self
+  now++
+  for(let i=0;i<40;i++){
+    const wait=await step()
+    const tile=last('a').self
+    assert.equal(Math.abs(tile.x-prev.x)+Math.abs(tile.z-prev.z),1)
+    assert.ok(tile.x!==5||tile.z!==0,'must route around Rowan')
+    assert.equal(tile.seq,3)
+    prev=tile
+    if(!wait)break
+    assert.equal(wait,200)
+    now+=wait
+  }
+  assert.deepEqual(prev,{x:21,z:0,seq:3,goal:null})
+  assert.deepEqual(last('b').players,[])
+  assert.equal(db.rows.get('room:world').lease,undefined)
+})
+
+test('changing destinations cannot buy extra steps, cancellation fences delayed workers',async()=>{
+  const events=[]
+  const {db,join,messages}=setup(e=>events.push(e))
+  await join('a',-5)
+  let now=messages[0][1].serverTime
+  const input=(seq,walk)=>changeRoom(db,'players','world','a',{seq,x:50,z:0,walk,push:true},
+    (_,msg)=>messages.push(['a',msg]),{wake:e=>events.push(e),clock:()=>now})
+  await input(2,{x:-1,z:0})
+  await input(3,{x:-4,z:2})
+  await input(4,{x:-4,z:3})
+  assert.equal(events.length,1)
+  assert.deepEqual(messages.at(-1)[1].self,{x:-4,z:0,seq:4,goal:{x:-4,z:3}})
+  now+=200
+  await input(5,{x:-4,z:3})
+  assert.equal(messages.at(-1)[1].self.z,1)
+  await input(6,null)
+  await input(5,{x:8,z:0})
+  assert.deepEqual(messages.at(-1)[1].self,{x:-4,z:1,seq:6,goal:null})
+  assert.equal(db.rows.get('room:world').lease,undefined)
+})
+
+import {advanceWalk,requestWalk} from './src/movement.mjs'
+
+test('roots, combat locks and NPC charges respect server movement restrictions',()=>{
+  const scene={npcs:{}}
+  const foe={id:'b',x:9,z:0}
+  const old={x:6,z:0,profile:profile(),bout:{stage:'locked',foe:'b',root:1200}}
+  const p={id:'a'}
+  requestWalk(p,old,{walk:{x:8,z:0}},scene,1000)
+  assert.equal(p.walk,undefined)
+  requestWalk(p,old,{walk:{x:6,z:4}},scene,1300)
+  advanceWalk(p,[p,foe],scene,1300)
+  assert.equal(p.z,0)
+  assert.equal(p.walk,undefined)
+  requestWalk(p,old,{walk:{x:10,z:0}},scene,1500)
+  for(const t of [1500,1700,1900])advanceWalk(p,[p,foe],scene,t)
+  assert.equal(p.x,8)
+  assert.equal(p.walk,undefined)
+  const charge={charge:0,hits:[{id:0,life:0,kind:'Melee'}]}
+  const actor={kit:'Bow'}
+  requestWalk(actor,{x:-5,z:0},charge,scene,2000)
+  assert.equal(actor.x,-5)
+  actor.kit='Steel sword'
+  requestWalk(actor,{x:-5,z:0},charge,scene,2000)
+  assert.equal(actor.x,4)
+  assert.equal(actor.chargeAt,17000)
+  requestWalk(actor,{...actor,x:2},charge,scene,2200)
+  assert.equal(actor.x,2)
 })

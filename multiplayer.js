@@ -16,7 +16,50 @@ function previewSteps({x,z},path){
  return steps
 }
 
+// Play confirmed tiles in server time, with a small jitter buffer. Movement
+// revisions can change even while the player's input sequence stays fixed.
+function samplePeer(a,p){
+ if(p.revision<=a.motionRevision)return
+ a.motionRevision=p.revision
+ const pos=a.model.position
+ const queue=a.samples??=[]
+ a.waypoints=[]
+ a.x=p.x;a.z=p.z
+ a.finalHeading=p.heading
+ const last=queue.at(-1)
+ if(last&&last.x===p.x&&last.z===p.z)return
+ const gap=Math.hypot(p.x-pos.x,p.z-pos.z)
+ if(gap>5||queue.length>=8){
+  pos.x=p.x;pos.z=p.z
+  queue.length=0
+ }
+ const target={x:p.x,z:p.z,t:p.serverTime}
+ if(!queue.length||a.playTime>=last.t&&p.serverTime-last.t>400){
+  a.playTime=p.serverTime-260
+  queue.length=0
+  queue.push({x:pos.x,z:pos.z,t:p.serverTime-200})
+ }
+ queue.push(target)
+}
+
+function interpolatePeer(a,dt){
+ const q=a.samples,pos=a.model.position
+ const lag=q.at(-1).t-a.playTime
+ a.playTime=Math.min(q.at(-1).t,a.playTime+dt*(lag>400?1.3:1))
+ while(q.length>1&&q[1].t<=a.playTime)q.shift()
+ const [from,to=from]=q
+ const f=Math.max(0,Math.min(1,(a.playTime-from.t)/Math.max(1,to.t-from.t)))
+ const x=from.x+(to.x-from.x)*f,z=from.z+(to.z-from.z)*f
+ const dx=x-pos.x,dz=z-pos.z
+ if(dx||dz)a.heading=Math.atan2(dx,dz)
+ else if(q.length===1&&Number.isFinite(a.finalHeading))a.heading=a.finalHeading
+ pos.x=x;pos.z=z
+ return Math.hypot(dx,dz)
+}
+
 export function setPeerMotion(a,p){
+ if(Number.isFinite(p.serverTime))return samplePeer(a,p)
+ delete a.samples
  // An unrelated player's update can carry this same snapshot again.
  if(p.seq!==undefined&&p.seq<=a.peerSeq)return
  a.peerSeq=p.seq
@@ -62,6 +105,7 @@ export function setPeerMotion(a,p){
 }
 
 export function advancePeer(a,dt){
+ if(a.samples)return interpolatePeer(a,dt)
  const pos=a.model.position
  let remaining=dt,travel=0
  while(a.waypoints.length){
@@ -125,7 +169,9 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
-  let combatInterval=500
+  let combatInterval=500,controlled=false,lastGoal=null,inputInterval=200,lastPosition=0
+  const goal=()=>getPath().at(-1)??null
+  const same=(a,b)=>a?.x===b?.x&&a?.z===b?.z
   let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
@@ -137,7 +183,9 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    x=hero.x
    z=hero.z
    heading=hero.heading
-   steps=previewSteps(hero,getPath())
+   steps=controlled?'':previewSteps(hero,getPath())
+   const walk=controlled&&!same(goal(),lastGoal)?goal():undefined
+   if(controlled)lastGoal=goal()
    sent=Date.now()
    startedAt=performance.now()
    waiting=true
@@ -152,7 +200,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,
     ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
@@ -161,13 +209,15 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    // Never queue extra updates while a previous send is awaiting its reply.
    const elapsed=Date.now()-sent
    const urgent=world?.dirty()
-   const interval=urgent?combatInterval:moveInterval
+   const intent=controlled&&!same(goal(),lastGoal)
+   const stalled=controlled&&lastGoal&&Date.now()-lastPosition>1200
+   const interval=intent||stalled?inputInterval:urgent?combatInterval:moveInterval
    if(elapsed<interval){
-    const delay=world?Math.max(40,combatInterval-elapsed):interval
+    const delay=controlled?40:world?Math.max(40,combatInterval-elapsed):interval
     timer=setTimeout(poll,Math.min(interval-elapsed,delay))
     return
    }
-   const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
+   const moved=controlled?intent||stalled||heading!==hero.heading:x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
@@ -197,13 +247,26 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
     combatInterval=Math.max(500,budget)
     moveInterval=msg.players.length?combatInterval:4000
     if(msg.scene)world?.apply(msg.scene,msg.seq===seq&&waiting)
+    if(msg.self&&world?.position){
+     controlled=true
+     inputInterval=Math.max(200,budget)
+     moveInterval=combatInterval
+     lastPosition=Date.now()
+     const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
+     world.position(msg.self,accepted)
+     if(accepted)lastGoal=msg.self.goal
+     for(const peer of msg.players){
+      peer.serverTime=msg.serverTime
+      peer.revision=version
+     }
+    }
+    show(msg.players,msg.volleys)
+    if(msg.pvp)world?.battle(msg.pvp)
     // A join push can end the four-second solo cooldown early.
     if(!waiting){
      clearTimeout(timer)
      poll()
     }
-    show(msg.players,msg.volleys)
-    if(msg.pvp)world?.battle(msg.pvp)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){

@@ -25,7 +25,7 @@ function loadout(p){
   const range=mode==='Melee'?1:mode==='Magic'?24:bowModes[p.profile.style].reach
   return {mode,weapon,rocket,reach:range+(weapon?.reach||0)}
 }
-function inRange(p,q){
+export function inRange(p,q){
   const {mode,reach}=loadout(p)
   return mode==='Melee'?distance(p,q)===1:rangeDistance(p,q)<=reach
 }
@@ -147,7 +147,7 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
   function pair(stage,ttl,pursuer=p){
     for(const [a,b] of [[p,q],[q,p]]){
       a.bout={foe:b.id,stage,until:now+ttl,rounds:0,next:now+1200,pursuing:a===pursuer}
-      if(stage==='locked')a.steps=''
+      if(stage==='locked'){a.steps='';delete a.walk;delete a.goal}
       mark(a)
     }
   }
@@ -193,7 +193,7 @@ function resolveRound(p,q,revision,now,random,mark,end){
   if(!p.hp||!q.hp){
     for(const actor of [p,q]){
       end(actor,actor.hp?'Victory':'Defeated')
-      if(!actor.hp)Object.assign(actor,{x:-5,z:0,steps:'',hp:actor.max})
+      if(!actor.hp)Object.assign(actor,{x:-5,z:0,steps:'',walk:undefined,goal:undefined,hp:actor.max})
     }
   }
 }

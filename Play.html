@@ -944,11 +944,11 @@ class Duel {
     }
     const duration=Math.round(280+85*Math.sqrt(steps.length))
     this.onCharge?.(steps,duration,b)
-    Object.assign(p,end)
+    if(!this.shared?.controlled)Object.assign(p,end)
     // Keep the next regular swing from replacing the charge animation.
     this.delay=Math.max(this.delay,this.clock+Math.ceil(duration/200)+1)
    }
-   if(!canFight(p,b))return false
+   if(!charge&&!canFight(p,b))return false
    const power=this.maxHit,bonus=Math.ceil(power/2)
    this.alert=true
    this.strike(p,'Melee',bonus+1+Math.floor(this.random()*power),power+bonus,abilities[slot])
@@ -1424,7 +1424,50 @@ function previewSteps({x,z},path){
  return steps
 }
 
+// Play confirmed tiles in server time, with a small jitter buffer. Movement
+// revisions can change even while the player's input sequence stays fixed.
+function samplePeer(a,p){
+ if(p.revision<=a.motionRevision)return
+ a.motionRevision=p.revision
+ const pos=a.model.position
+ const queue=a.samples??=[]
+ a.waypoints=[]
+ a.x=p.x;a.z=p.z
+ a.finalHeading=p.heading
+ const last=queue.at(-1)
+ if(last&&last.x===p.x&&last.z===p.z)return
+ const gap=Math.hypot(p.x-pos.x,p.z-pos.z)
+ if(gap>5||queue.length>=8){
+  pos.x=p.x;pos.z=p.z
+  queue.length=0
+ }
+ const target={x:p.x,z:p.z,t:p.serverTime}
+ if(!queue.length||a.playTime>=last.t&&p.serverTime-last.t>400){
+  a.playTime=p.serverTime-260
+  queue.length=0
+  queue.push({x:pos.x,z:pos.z,t:p.serverTime-200})
+ }
+ queue.push(target)
+}
+
+function interpolatePeer(a,dt){
+ const q=a.samples,pos=a.model.position
+ const lag=q.at(-1).t-a.playTime
+ a.playTime=Math.min(q.at(-1).t,a.playTime+dt*(lag>400?1.3:1))
+ while(q.length>1&&q[1].t<=a.playTime)q.shift()
+ const [from,to=from]=q
+ const f=Math.max(0,Math.min(1,(a.playTime-from.t)/Math.max(1,to.t-from.t)))
+ const x=from.x+(to.x-from.x)*f,z=from.z+(to.z-from.z)*f
+ const dx=x-pos.x,dz=z-pos.z
+ if(dx||dz)a.heading=Math.atan2(dx,dz)
+ else if(q.length===1&&Number.isFinite(a.finalHeading))a.heading=a.finalHeading
+ pos.x=x;pos.z=z
+ return Math.hypot(dx,dz)
+}
+
 function setPeerMotion(a,p){
+ if(Number.isFinite(p.serverTime))return samplePeer(a,p)
+ delete a.samples
  // An unrelated player's update can carry this same snapshot again.
  if(p.seq!==undefined&&p.seq<=a.peerSeq)return
  a.peerSeq=p.seq
@@ -1470,6 +1513,7 @@ function setPeerMotion(a,p){
 }
 
 function advancePeer(a,dt){
+ if(a.samples)return interpolatePeer(a,dt)
  const pos=a.model.position
  let remaining=dt,travel=0
  while(a.waypoints.length){
@@ -1533,7 +1577,9 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   try{ socket=connect() }catch{ return retry() }
   const ws=socket
   let seq=0, revision=0, sent, x, z, heading, steps, waiting=false, moveInterval=4000
-  let combatInterval=500
+  let combatInterval=500,controlled=false,lastGoal=null,inputInterval=200,lastPosition=0
+  const goal=()=>getPath().at(-1)??null
+  const same=(a,b)=>a?.x===b?.x&&a?.z===b?.z
   let lastLook,lastAttack=hero.attackEvent,startedAt
   function newAttack(){
    const event=hero.attackEvent
@@ -1545,7 +1591,9 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    x=hero.x
    z=hero.z
    heading=hero.heading
-   steps=previewSteps(hero,getPath())
+   steps=controlled?'':previewSteps(hero,getPath())
+   const walk=controlled&&!same(goal(),lastGoal)?goal():undefined
+   if(controlled)lastGoal=goal()
    sent=Date.now()
    startedAt=performance.now()
    waiting=true
@@ -1560,7 +1608,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,
     ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
@@ -1569,13 +1617,15 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    // Never queue extra updates while a previous send is awaiting its reply.
    const elapsed=Date.now()-sent
    const urgent=world?.dirty()
-   const interval=urgent?combatInterval:moveInterval
+   const intent=controlled&&!same(goal(),lastGoal)
+   const stalled=controlled&&lastGoal&&Date.now()-lastPosition>1200
+   const interval=intent||stalled?inputInterval:urgent?combatInterval:moveInterval
    if(elapsed<interval){
-    const delay=world?Math.max(40,combatInterval-elapsed):interval
+    const delay=controlled?40:world?Math.max(40,combatInterval-elapsed):interval
     timer=setTimeout(poll,Math.min(interval-elapsed,delay))
     return
    }
-   const moved=x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
+   const moved=controlled?intent||stalled||heading!==hero.heading:x!==hero.x||z!==hero.z||heading!==hero.heading||steps!==previewSteps(hero,getPath())
    const look=appearance()
    const changed=look&&(look.name!==lastLook?.name||look.kit!==lastLook?.kit||look.hp!==lastLook?.hp||
     look.level!==lastLook?.level||look.max!==lastLook?.max||newAttack())
@@ -1605,13 +1655,26 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
     combatInterval=Math.max(500,budget)
     moveInterval=msg.players.length?combatInterval:4000
     if(msg.scene)world?.apply(msg.scene,msg.seq===seq&&waiting)
+    if(msg.self&&world?.position){
+     controlled=true
+     inputInterval=Math.max(200,budget)
+     moveInterval=combatInterval
+     lastPosition=Date.now()
+     const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
+     world.position(msg.self,accepted)
+     if(accepted)lastGoal=msg.self.goal
+     for(const peer of msg.players){
+      peer.serverTime=msg.serverTime
+      peer.revision=version
+     }
+    }
+    show(msg.players,msg.volleys)
+    if(msg.pvp)world?.battle(msg.pvp)
     // A join push can end the four-second solo cooldown early.
     if(!waiting){
      clearTimeout(timer)
      poll()
     }
-    show(msg.players,msg.volleys)
-    if(msg.pvp)world?.battle(msg.pvp)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){
@@ -3572,7 +3635,11 @@ function radar(){
 }
 const mini=ui('mini'),stick=ui('stick')
 let dragCamera=null,rotated=false,steer=null
+function cancelSteeringPath(){
+ if(steer?.route===path)path=[]
+}
 function resetTouch(){
+ cancelSteeringPath()
  dragCamera=steer=null
  stick.children[0].style.transform=''
 }
@@ -3620,10 +3687,12 @@ stick.onpointermove=e=>{
  const length=Math.hypot(dx,dy),scale=steer.radius/Math.max(length,steer.radius)
  stick.children[0].style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
  steer.active=length>steer.radius*.27
+ if(!steer.active)cancelSteeringPath()
  steer.angle=Math.atan2(dy,dx)
 }
 stick.onlostpointercapture=stick.onpointerup=stick.onpointercancel=e=>{
  if(steer?.id!==e.pointerId)return
+ cancelSteeringPath()
  steer=null
  stick.children[0].style.transform=''
 }
@@ -3647,7 +3716,21 @@ function steerPlayer(){
   if(Math.abs(useX?x:z)<.15)continue
   const nx=hero.x+(useX?Math.sign(x):0),nz=hero.z+(useX?0:Math.sign(z))
   if(!open(nx,nz)||occupied.has(key(nx,nz)))continue
-  if(duel.leave())path=[{x:nx,z:nz}]
+  if(duel.leave()){
+   path=[{x:nx,z:nz}]
+   // Give the server a short runway for a held cardinal direction. A turn
+   // or release replaces only the stick's own path, never a later tap.
+   if(sharedWorld.controlled){
+    steer.route=path
+    if(Math.abs(useX?z:x)<.15){
+     for(let i=2;i<=3;i++){
+      const tile={x:hero.x+i*(nx-hero.x),z:hero.z+i*(nz-hero.z)}
+      if(!open(tile.x,tile.z)||occupied.has(key(tile.x,tile.z)))break
+      path.push(tile)
+     }
+    }
+   }
+  }
   break
  }
 }
@@ -3701,6 +3784,7 @@ function collectDrops(alive){
  }
 }
 duel.onCharge=(steps,duration,target)=>{
+ if(sharedWorld.controlled)sharedWorld.charge=enemies.indexOf(target)
  const pos=hero.model.position
  const points=[{x:pos.x,z:pos.z},...steps]
  if(!steps.length){
@@ -3726,8 +3810,10 @@ function tick(){
     path=route(hero,end,occupied.has(key(end.x,end.z))?1:0,distance,occupied)||[]
     if(!path.length)return stop()
    }
-   const next=path.shift()
-   face(hero,next);Object.assign(hero,next)
+   if(!sharedWorld.controlled){
+    const next=path.shift()
+    face(hero,next);Object.assign(hero,next)
+   }
   }else if(interactionTarget){
    const obj=interactionTarget,follow=afterDoor
    stop()
@@ -4243,6 +4329,23 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
+ position(state,accepted){
+  if(!this.controlled){
+   stop()
+   this.controlled=true
+  }
+  const moved=distance(hero,state)
+  if(moved)face(hero,state)
+  hero.x=state.x;hero.z=state.z
+  if(accepted&&!state.goal){
+   if(path.length&&distance(hero,path.at(-1)))interactionTarget=null
+   path=[]
+  }else if(moved&&path.length){
+   const i=path.findIndex(tile=>!distance(tile,hero))
+   if(i>=0)path.splice(0,i+1)
+   else path=route(hero,path.at(-1),0,distance,occupiedTiles())||[]
+  }
+ },
  hits:[],due:Infinity,
  hit(enemy,kind,damage){
   if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,
@@ -4257,11 +4360,12 @@ const sharedWorld={
  },
  outgoing(){
   if(!duel.shared)return {pvp:arena.outgoing()}
-  const claim=this.claim
+  const claim=this.claim,charge=this.charge
+  this.charge=undefined
   this.claim=undefined
   const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,swing:this.swing}:undefined
   this.swing=undefined
-  return {pvp:arena.outgoing(),follow,claim,hits:this.hits.length?this.hits.splice(0):undefined}
+  return {pvp:arena.outgoing(),follow,claim,charge,hits:this.hits.length?this.hits.splice(0):undefined}
  },
  battle(state){arena.apply(state)},
  settle({hits=[],loot}){
@@ -4337,6 +4441,8 @@ const sharedWorld={
  },
  leave(){
   if(!duel.shared)return
+  this.controlled=false
+  this.charge=undefined
   arena.leave()
   this.updateDrops([])
   this.due=Infinity

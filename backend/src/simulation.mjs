@@ -18,7 +18,9 @@ export function deadline(roster,scene){
     if(!n.hp)next=Math.min(next,n.revive)
   }
   for(const drop of scene.drops)next=Math.min(next,drop.expires)
-  return Math.ceil(next/stepMs)*stepMs
+  next=Math.ceil(next/stepMs)*stepMs
+  for(const p of roster)if(p.walk)next=Math.min(next,p.stepAt)
+  return next
 }
 
 // The ticket identifies a wake request. Only the first Lambda invocation

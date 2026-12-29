@@ -1515,3 +1515,26 @@ for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow'
  d.unfit(slot)
  assert.equal(d.bagCount(item),1)
 }
+
+// Server revisions can advance while the sender's input sequence is unchanged.
+{
+ const a={model:{position:{x:0,z:0}}}
+ const sample=(revision,serverTime,x,z)=>setPeerMotion(a,{seq:3,revision,serverTime,x,z})
+ sample(1,1000,0,0)
+ advancePeer(a,300)
+ sample(2,1800,1,0)
+ advancePeer(a,160)
+ assert.equal(a.model.position.x,.5)
+ sample(3,2000,1,1)
+ sample(2,1800,-5,0)
+ assert.equal(a.x,1)
+ advancePeer(a,100)
+ assert.deepEqual(a.model.position,{x:1,z:0})
+ advancePeer(a,100)
+ assert.deepEqual(a.model.position,{x:1,z:.5})
+ advancePeer(a,1000)
+ assert.deepEqual(a.model.position,{x:1,z:1})
+ assert.equal(advancePeer(a,500),0)
+ sample(4,2600,-20,1)
+ assert.equal(a.model.position.x,-20)
+}

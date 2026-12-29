@@ -1,3 +1,4 @@
+import {requestWalk,advanceWalk} from './movement.mjs'
 import {randomUUID} from 'node:crypto'
 import {deadline,owns,schedule,tickAt,stepMs} from './simulation.mjs'
 import {advancePvp,privatePvp} from './pvp.mjs'
@@ -54,12 +55,23 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       else if(previous?.attack?.until>time)current.attack=previous.attack
       delete current.clip
     }
-    const roster=current?[...peers,current]:peers
-    const at=worker?tick*stepMs:time
-    const updates=advancePvp(roster,current,previous,move?.pvp,revision,at,Math.random,!!worker)
-    const fighting=current?.bout?.stage==='locked'
     const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
     const scene=JSON.parse(saved)
+    const controlled=room==='world'
+    if(current&&controlled)requestWalk(current,previous,move,scene,time)
+    const roster=current?[...peers,current]:peers
+    const at=worker?tick*stepMs:time
+    const moved=[]
+    if(controlled){
+      for(const p of roster){
+        if(!p.walk)continue
+        const origin={x:p.x,z:p.z}
+        if(advanceWalk(p,roster,scene,time))moved.push({id:p.id,origin})
+      }
+    }
+    const updates=advancePvp(roster,current,previous,move?.pvp,revision,at,Math.random,!!worker)
+    for(const {id} of moved)updates.add(id)
+    const fighting=current?.bout?.stage==='locked'
     const receipt=encounter(scene,current,fighting?{}:move,revision,at)
     if(current&&!current.shots&&previous?.shots?.until>time)current.shots=previous.shots
     // A delayed worker can arrive after a client already resolved its timer.
@@ -69,7 +81,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
     if(worker&&plan.lease)plan.lease.wake=time+plan.wait
     const encoded=JSON.stringify(scene)
     // A remote fight should not produce pushes for players across the map.
-    const changedTiles=[]
+    const changedTiles=moved.map(m=>m.origin)
     if(encoded!==saved){
       const old=JSON.parse(saved)
       for(const n of Object.values(scene.npcs)){
@@ -134,7 +146,8 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
         }
       }
       try{
-        await send(recipient.socket,{action:'world',revision,tick,serverTime:time,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
+        await send(recipient.socket,{action:'world',revision,tick,serverTime:time,
+          self:controlled?{x:recipient.x,z:recipient.z,seq:recipient.seq,goal:recipient.goal??null}:undefined,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

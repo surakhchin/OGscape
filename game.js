@@ -1919,7 +1919,11 @@ function radar(){
 }
 const mini=ui('mini'),stick=ui('stick')
 let dragCamera=null,rotated=false,steer=null
+function cancelSteeringPath(){
+ if(steer?.route===path)path=[]
+}
 function resetTouch(){
+ cancelSteeringPath()
  dragCamera=steer=null
  stick.children[0].style.transform=''
 }
@@ -1967,10 +1971,12 @@ stick.onpointermove=e=>{
  const length=Math.hypot(dx,dy),scale=steer.radius/Math.max(length,steer.radius)
  stick.children[0].style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
  steer.active=length>steer.radius*.27
+ if(!steer.active)cancelSteeringPath()
  steer.angle=Math.atan2(dy,dx)
 }
 stick.onlostpointercapture=stick.onpointerup=stick.onpointercancel=e=>{
  if(steer?.id!==e.pointerId)return
+ cancelSteeringPath()
  steer=null
  stick.children[0].style.transform=''
 }
@@ -1994,7 +2000,21 @@ function steerPlayer(){
   if(Math.abs(useX?x:z)<.15)continue
   const nx=hero.x+(useX?Math.sign(x):0),nz=hero.z+(useX?0:Math.sign(z))
   if(!open(nx,nz)||occupied.has(key(nx,nz)))continue
-  if(duel.leave())path=[{x:nx,z:nz}]
+  if(duel.leave()){
+   path=[{x:nx,z:nz}]
+   // Give the server a short runway for a held cardinal direction. A turn
+   // or release replaces only the stick's own path, never a later tap.
+   if(sharedWorld.controlled){
+    steer.route=path
+    if(Math.abs(useX?z:x)<.15){
+     for(let i=2;i<=3;i++){
+      const tile={x:hero.x+i*(nx-hero.x),z:hero.z+i*(nz-hero.z)}
+      if(!open(tile.x,tile.z)||occupied.has(key(tile.x,tile.z)))break
+      path.push(tile)
+     }
+    }
+   }
+  }
   break
  }
 }
@@ -2048,6 +2068,7 @@ function collectDrops(alive){
  }
 }
 duel.onCharge=(steps,duration,target)=>{
+ if(sharedWorld.controlled)sharedWorld.charge=enemies.indexOf(target)
  const pos=hero.model.position
  const points=[{x:pos.x,z:pos.z},...steps]
  if(!steps.length){
@@ -2073,8 +2094,10 @@ function tick(){
     path=route(hero,end,occupied.has(key(end.x,end.z))?1:0,distance,occupied)||[]
     if(!path.length)return stop()
    }
-   const next=path.shift()
-   face(hero,next);Object.assign(hero,next)
+   if(!sharedWorld.controlled){
+    const next=path.shift()
+    face(hero,next);Object.assign(hero,next)
+   }
   }else if(interactionTarget){
    const obj=interactionTarget,follow=afterDoor
    stop()
@@ -2590,6 +2613,23 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
+ position(state,accepted){
+  if(!this.controlled){
+   stop()
+   this.controlled=true
+  }
+  const moved=distance(hero,state)
+  if(moved)face(hero,state)
+  hero.x=state.x;hero.z=state.z
+  if(accepted&&!state.goal){
+   if(path.length&&distance(hero,path.at(-1)))interactionTarget=null
+   path=[]
+  }else if(moved&&path.length){
+   const i=path.findIndex(tile=>!distance(tile,hero))
+   if(i>=0)path.splice(0,i+1)
+   else path=route(hero,path.at(-1),0,distance,occupiedTiles())||[]
+  }
+ },
  hits:[],due:Infinity,
  hit(enemy,kind,damage){
   if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,
@@ -2604,11 +2644,12 @@ const sharedWorld={
  },
  outgoing(){
   if(!duel.shared)return {pvp:arena.outgoing()}
-  const claim=this.claim
+  const claim=this.claim,charge=this.charge
+  this.charge=undefined
   this.claim=undefined
   const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,swing:this.swing}:undefined
   this.swing=undefined
-  return {pvp:arena.outgoing(),follow,claim,hits:this.hits.length?this.hits.splice(0):undefined}
+  return {pvp:arena.outgoing(),follow,claim,charge,hits:this.hits.length?this.hits.splice(0):undefined}
  },
  battle(state){arena.apply(state)},
  settle({hits=[],loot}){
@@ -2684,6 +2725,8 @@ const sharedWorld={
  },
  leave(){
   if(!duel.shared)return
+  this.controlled=false
+  this.charge=undefined
   arena.leave()
   this.updateDrops([])
   this.due=Infinity

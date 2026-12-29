@@ -447,11 +447,11 @@ export class Duel {
     }
     const duration=Math.round(280+85*Math.sqrt(steps.length))
     this.onCharge?.(steps,duration,b)
-    Object.assign(p,end)
+    if(!this.shared?.controlled)Object.assign(p,end)
     // Keep the next regular swing from replacing the charge animation.
     this.delay=Math.max(this.delay,this.clock+Math.ceil(duration/200)+1)
    }
-   if(!canFight(p,b))return false
+   if(!charge&&!canFight(p,b))return false
    const power=this.maxHit,bonus=Math.ceil(power/2)
    this.alert=true
    this.strike(p,'Melee',bonus+1+Math.floor(this.random()*power),power+bonus,abilities[slot])
