@@ -1560,7 +1560,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
  let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.
- let expiry,hiddenTimer
+ let expiry,resumeTicket,reconnects=0
  function show(players,volleys){
   clearTimeout(expiry)
   expiry=undefined
@@ -1577,6 +1577,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
   else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
+  reconnects++
   stop(retries<3)
   if(++retries>3){
    enabled=false
@@ -1584,7 +1585,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    return
   }
   status('Reconnecting…',true)
-  timer=setTimeout(start,1000*2**retries)
+  timer=setTimeout(start,250*2**(retries-1))
  }
  function start(){
   status('Joining…',true)
@@ -1622,7 +1623,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,resume:seq===1?resumeTicket:undefined,
     ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
@@ -1653,6 +1654,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    if(ws!==socket)return
    let msg
    try{msg=JSON.parse(data)}catch{return}
+   if(msg?.action==='world'&&msg.seq===1&&typeof msg.resume==='string')resumeTicket=msg.resume
    if(msg?.action==='full'){
     enabled=false
     stop()
@@ -1675,7 +1677,7 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
      moveInterval=combatInterval
      lastPosition=Date.now()
      const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
-     world.position(msg.self,accepted,version)
+     world.position(msg.self,accepted,version,reconnects)
      if(accepted)lastGoal=msg.self.goal
      for(const peer of msg.players){
       peer.serverTime=msg.serverTime
@@ -1710,23 +1712,19 @@ function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9
    return 'queued'
   },
   toggle(){
-   clearTimeout(hiddenTimer)
+   resumeTicket=undefined
+   reconnects=0
    enabled=!enabled
    retries=0
    if(enabled)start()
    else {stop();status('Join multiplayer',false)}
   },
   suspend(){
-   clearTimeout(hiddenTimer)
    stop()
   },
-  // Brief app switches and notification overlays should not churn player IDs.
-  hide(){
-   clearTimeout(hiddenTimer)
-   if(enabled)hiddenTimer=setTimeout(()=>stop(),3000)
-  },
+  // Keep the socket while backgrounded. Page teardown still calls suspend.
+  hide(){},
   resume(){
-   clearTimeout(hiddenTimer)
    if(enabled&&!socket){clearTimeout(timer);start()}
   }
  }
@@ -3554,6 +3552,18 @@ function updateHouses(dt){
 function occupiedTiles(){
  return new Set(enemies.filter(e=>e.hp).map(e=>key(e.x,e.z)))
 }
+// Start the visual step immediately. Collision, interaction and combat use
+// only the committed tile. The next matching snapshot replaces this preview.
+function previewWalk(){
+ if(!sharedWorld.controlled||!path.length||hero.dash||arena.active)return
+ const first=path[0]
+ if(distance(hero,first)!==1)return
+ hero.waypoints=[first]
+ hero.catchUp=0
+ hero.walkRate=1
+ hero.finalHeading=undefined
+ sharedWorld.predicting=true
+}
 function walkTo(goal,tree=null){
  if(arena.active){
   if(arena.ready)arena.escapeTo={x:goal.x,z:goal.z}
@@ -3567,6 +3577,7 @@ function walkTo(goal,tree=null){
  if(!steps.length&&!tree&&duel.locked)return say('Choose a different tile to retreat.')
  if(!duel.leave())return
  stop();path=steps;interactionTarget=tree
+ previewWalk()
  const tile=steps.at(-1)||hero
  marker.position.set(tile.x,.16,tile.z)
  clicked=performance.now();marker.visible=true
@@ -3735,6 +3746,7 @@ function steerPlayer(){
    // Give the server a short runway for a held cardinal direction. A turn
    // or release replaces only the stick's own path, never a later tap.
    if(sharedWorld.controlled){
+    if(!steer.route||distance(steer.route[0]??hero,path[0]))previewWalk()
     steer.route=path
     if(Math.abs(useX?z:x)<.15){
      for(let i=2;i<=3;i++){
@@ -4343,7 +4355,8 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
- position(state,accepted,revision){
+ position(state,accepted,revision,reconnects){
+  netTiming.reconnects=reconnects
   const now=performance.now()
   netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
   if(netTiming.walking&&distance(hero,state)){
@@ -4359,7 +4372,8 @@ const sharedWorld={
   const moved=distance(hero,state)
   if(moved)face(hero,state)
   hero.x=state.x;hero.z=state.z
-  if(typeof state.preview==='string'){
+  if(accepted||!path.length||moved>2)this.predicting=false
+  if(typeof state.preview==='string'&&!this.predicting){
    setPeerMotion(hero,{...state,revision})
   }
   if(accepted&&!state.goal){
@@ -4467,6 +4481,7 @@ const sharedWorld={
  leave(){
   if(!duel.shared)return
   this.controlled=false
+  this.predicting=false
   delete hero.waypoints
   delete hero.motionRevision
   this.charge=undefined
@@ -4523,7 +4538,7 @@ renderer.setAnimationLoop(()=>{
   if(netTiming.rtt!=null){
    const {mode,rtt,count,walking,tileAt,gap}=netTiming
    const interval=walking?Math.max(gap||0,Math.round(now-tileAt)):gap
-   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent'+
+   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent · '+(netTiming.reconnects||0)+' reconnects'+
     (interval?' · '+interval+' ms between tiles':'')
   }
  }

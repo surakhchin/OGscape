@@ -12,7 +12,7 @@ const nearby = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)<=24
 
 // A bounded roster fits in one item. A conditional write prevents concurrent
 // Lambdas from overwriting each other's moves. Prune missed disconnects on write.
-export async function changeRoom(db, table, room, caller, move, send, {worker,wake,clock=Date.now}={}){
+export async function changeRoom(db, table, room, caller, move, send, {worker,wake,resume,clock=Date.now}={}){
   const key={connectionId:{S:'room:'+room}}
   for(let attempt=0;attempt<6;attempt++){
     const {Item}=await db.send(new GetItemCommand({TableName:table,Key:key,ConsistentRead:true}))
@@ -23,10 +23,18 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
     if(worker&&!owns(lease,worker,time))return
     const revision=Number(Item?.revision.N??0)+1
     const before=JSON.parse(Item?.roster.S??'[]')
-    const previous=before.find(p=>p.socket===caller)
+    const controlled=room==='world'
+    // Store a bounded, short-lived checkpoint on disconnect or presence expiry.
+    // Only the owner gets the opaque ticket. Public IDs never authorize a resume.
+    const parked=JSON.parse(Item?.parked?.S??'[]').filter(p=>p.expires>now)
+    const sameSocket=before.find(p=>p.socket===caller)
+    const returning=controlled&&move?.seq===1&&resume&&!sameSocket
+      ? [...before,...parked].find(p=>p.ticket===resume&&p.until+90>now) : undefined
+    const previous=sameSocket??returning??(controlled&&move&&parked.find(p=>p.socket===caller))
     if(!worker&&!move&&!previous)return
-    if(move&&previous&&previous.seq>=move.seq)return
-    const peers=before.filter(p=>p.socket!==caller&&p.until>now)
+    if(move&&previous&&!returning&&previous.seq>=move.seq)return
+    if(controlled&&move&&!previous&&move.seq!==1)return
+    const peers=before.filter(p=>p.socket!==caller&&p!==returning&&p.until>now)
     // Read the connection after the roster on every retry. A disconnect
     // either invalidates this session or advances the roster revision.
     if(move){
@@ -34,14 +42,27 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
         TableName:table,Key:{connectionId:{S:caller}},ConsistentRead:true
       }))
       if(!session?.playerId||session.lobby?.S!==room)return
-      move.id=session.playerId.S
+      move.id=previous?.id??session.playerId.S
     }
     if(move&&peers.length>=16){
       await send(caller,{action:'full'})
       return
     }
+    if(controlled){
+      for(const p of before){
+        if(!p.ticket||p===returning||peers.includes(p)||move&&p===previous)continue
+        if(p.until+90<=now)continue
+        const {socket,ticket,id,x,z,until,stepAt,chargeAt,readyAt,spent,guard,hp,max,level}=p
+        parked.push({socket,ticket,id,x,z,until,stepAt,chargeAt,readyAt,spent,guard,hp,max,level,expires:now+90})
+      }
+    }
+    const checkpoints=parked.filter(p=>p!==previous).slice(-16)
     const current=move&&{...move,socket:caller,until:now+35,kit:move.kit??previous?.kit}
     if(current){
+      if(controlled){
+        current.ticket=previous?.ticket??randomUUID()
+        if(returning)Object.assign(current,{hp:previous.hp,max:previous.max,level:previous.level})
+      }
       delete current.pvp
       delete current.hits
       delete current.follow
@@ -59,7 +80,6 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
     }
     const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
     const scene=JSON.parse(saved)
-    const controlled=room==='world'
     if(current&&controlled)requestWalk(current,previous,move,scene,time)
     const roster=current?[...peers,current]:peers
     const at=worker?tick*stepMs:time
@@ -100,6 +120,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       await db.send(new PutItemCommand({
         TableName:table,
         Item:{...key,serverTime:{N:String(time)},tick:{N:String(tick)},
+          ...(checkpoints.length?{parked:{S:JSON.stringify(checkpoints)}}:{}),
           ...(plan.lease?{lease:{S:JSON.stringify(plan.lease)}}:{}),scene:{S:encoded},revision:{N:String(revision)},roster:{S:JSON.stringify(roster)},expiresAt:{N:String(now+120)}},
         ConditionExpression:Item?'#rev = :old':'attribute_not_exists(#rev)',
         ExpressionAttributeNames:{'#rev':'revision'},
@@ -153,7 +174,7 @@ export async function changeRoom(db, table, room, caller, move, send, {worker,wa
       }
       try{
         await send(recipient.socket,{action:'world',revision,tick,serverTime:time,
-          self:controlled?{preview:preview(recipient),x:recipient.x,z:recipient.z,seq:recipient.seq,goal:recipient.goal??null}:undefined,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
+          self:controlled?{preview:preview(recipient),x:recipient.x,z:recipient.z,seq:recipient.seq,goal:recipient.goal??null}:undefined,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt,resume:move.seq===1?recipient.ticket:undefined}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

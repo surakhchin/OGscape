@@ -152,7 +152,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
  let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.
- let expiry,hiddenTimer
+ let expiry,resumeTicket,reconnects=0
  function show(players,volleys){
   clearTimeout(expiry)
   expiry=undefined
@@ -169,6 +169,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
   else if(!retries)expiry=setTimeout(()=>show([]),4000)
  }
  function retry(){
+  reconnects++
   stop(retries<3)
   if(++retries>3){
    enabled=false
@@ -176,7 +177,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    return
   }
   status('Reconnecting…',true)
-  timer=setTimeout(start,1000*2**retries)
+  timer=setTimeout(start,250*2**(retries-1))
  }
  function start(){
   status('Joining…',true)
@@ -214,7 +215,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    if(chat)nextChat=Date.now()+1600
    lastLook=look
    lastAttack=hero.attackEvent
-   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z,push:true,heading,steps,walk,resume:seq===1?resumeTicket:undefined,
     ...world?.outgoing(),name,chat,kit,clip,hp:look?.hp,max:look?.max,level:look?.level}))
   }
   function poll(){
@@ -245,6 +246,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    if(ws!==socket)return
    let msg
    try{msg=JSON.parse(data)}catch{return}
+   if(msg?.action==='world'&&msg.seq===1&&typeof msg.resume==='string')resumeTicket=msg.resume
    if(msg?.action==='full'){
     enabled=false
     stop()
@@ -267,7 +269,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      moveInterval=combatInterval
      lastPosition=Date.now()
      const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
-     world.position(msg.self,accepted,version)
+     world.position(msg.self,accepted,version,reconnects)
      if(accepted)lastGoal=msg.self.goal
      for(const peer of msg.players){
       peer.serverTime=msg.serverTime
@@ -302,23 +304,19 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    return 'queued'
   },
   toggle(){
-   clearTimeout(hiddenTimer)
+   resumeTicket=undefined
+   reconnects=0
    enabled=!enabled
    retries=0
    if(enabled)start()
    else {stop();status('Join multiplayer',false)}
   },
   suspend(){
-   clearTimeout(hiddenTimer)
    stop()
   },
-  // Brief app switches and notification overlays should not churn player IDs.
-  hide(){
-   clearTimeout(hiddenTimer)
-   if(enabled)hiddenTimer=setTimeout(()=>stop(),3000)
-  },
+  // Keep the socket while backgrounded. Page teardown still calls suspend.
+  hide(){},
   resume(){
-   clearTimeout(hiddenTimer)
    if(enabled&&!socket){clearTimeout(timer);start()}
   }
  }

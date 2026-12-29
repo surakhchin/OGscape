@@ -1576,3 +1576,29 @@ for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow'
  advancePeer(a,500)
  assert.deepEqual(a.model.position,{x:2,z:0})
 }
+
+// Each browser instance resumes its own session. Never share a token through
+// the save or send it after an explicit leave and fresh join.
+{
+ const sockets=[]
+ const network=multiplayer({x:-5,z:0},()=>{},()=>{},()=>{
+  const ws={readyState:1,send(data){this.data=JSON.parse(data)},close(){this.readyState=3}}
+  sockets.push(ws)
+  return ws
+ })
+ network.toggle()
+ sockets[0].onopen()
+ sockets[0].onmessage({data:JSON.stringify({action:'world',seq:1,players:[],resume:'private'})})
+ network.hide()
+ network.resume()
+ assert.equal(sockets.length,1)
+ sockets[0].onclose()
+ network.resume()
+ sockets[1].onopen()
+ assert.equal(sockets[1].data.resume,'private')
+ network.toggle()
+ network.toggle()
+ sockets[2].onopen()
+ assert.equal(sockets[2].data.resume,undefined)
+ network.toggle()
+}

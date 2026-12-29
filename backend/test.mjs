@@ -592,3 +592,44 @@ test('roots, combat locks and NPC charges respect server movement restrictions',
   requestWalk(actor,{...actor,x:2},charge,scene,2200)
   assert.equal(actor.x,2)
 })
+
+test('heartbeats keep the committed position and a private resume ticket survives disconnect',async()=>{
+  const {db,run,join,messages}=setup(()=>{})
+  const last=id=>messages.filter(([to])=>to===id).at(-1)[1]
+  await join('a',30)
+  const {resume}=last('a')
+  assert.ok(resume)
+  await join('b',30)
+  const publicId=last('b').players[0].id
+  assert.notEqual(publicId,resume)
+  await run('a','sync',{seq:2,x:-5,z:0,push:true,walk:{x:-4,z:0}})
+  const start=last('a').serverTime
+  for(const seq of [3,4]){
+    await changeRoom(db,'players','world','a',{seq,x:-5,z:0,push:true},
+      (id,msg)=>messages.push([id,msg]),{clock:()=>start+(seq-2)*15000})
+    assert.equal(last('a').self.x,-4)
+  }
+  assert.ok(!JSON.stringify(messages.filter(([to])=>to==='b')).includes(resume))
+  await run('a','$disconnect')
+  await run('fake','$connect')
+  await run('fake','sync',{seq:1,x:40,z:0,resume:publicId})
+  assert.equal(last('fake').self.x,-5)
+  await run('new','$connect')
+  await run('new','sync',{seq:1,x:40,z:0,push:true,resume})
+  assert.equal(last('new').self.x,-4)
+  assert.equal(last('b').players.find(p=>p.id===publicId).x,-4)
+  assert.equal(db.rows.get('room:world').parked,undefined)
+})
+
+test('reconnect before delayed disconnect transfers one player and rejects stale movement',async()=>{
+  const {db,run,join,messages}=setup(()=>{})
+  await join('old',-5)
+  const {resume}=messages[0][1]
+  await run('old','sync',{seq:2,x:-5,z:0,walk:{x:-4,z:0}})
+  await run('new','$connect')
+  await run('new','sync',{seq:1,x:-5,z:0,resume})
+  await run('old','sync',{seq:3,x:10,z:0,walk:{x:10,z:0}})
+  await run('old','$disconnect')
+  const roster=JSON.parse(db.rows.get('room:world').roster.S)
+  assert.deepEqual(roster.map(p=>[p.socket,p.x]),[['new',-4]])
+})

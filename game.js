@@ -1824,6 +1824,18 @@ function updateHouses(dt){
 function occupiedTiles(){
  return new Set(enemies.filter(e=>e.hp).map(e=>key(e.x,e.z)))
 }
+// Start the visual step immediately. Collision, interaction and combat use
+// only the committed tile. The next matching snapshot replaces this preview.
+function previewWalk(){
+ if(!sharedWorld.controlled||!path.length||hero.dash||arena.active)return
+ const first=path[0]
+ if(distance(hero,first)!==1)return
+ hero.waypoints=[first]
+ hero.catchUp=0
+ hero.walkRate=1
+ hero.finalHeading=undefined
+ sharedWorld.predicting=true
+}
 function walkTo(goal,tree=null){
  if(arena.active){
   if(arena.ready)arena.escapeTo={x:goal.x,z:goal.z}
@@ -1837,6 +1849,7 @@ function walkTo(goal,tree=null){
  if(!steps.length&&!tree&&duel.locked)return say('Choose a different tile to retreat.')
  if(!duel.leave())return
  stop();path=steps;interactionTarget=tree
+ previewWalk()
  const tile=steps.at(-1)||hero
  marker.position.set(tile.x,.16,tile.z)
  clicked=performance.now();marker.visible=true
@@ -2005,6 +2018,7 @@ function steerPlayer(){
    // Give the server a short runway for a held cardinal direction. A turn
    // or release replaces only the stick's own path, never a later tap.
    if(sharedWorld.controlled){
+    if(!steer.route||distance(steer.route[0]??hero,path[0]))previewWalk()
     steer.route=path
     if(Math.abs(useX?z:x)<.15){
      for(let i=2;i<=3;i++){
@@ -2613,7 +2627,8 @@ ui('duelCancel').onclick=()=>arena.request('cancel')
 ui('duelEat').onclick=()=>arena.request('Apple')
 const sharedPiles=new Map()
 const sharedWorld={
- position(state,accepted,revision){
+ position(state,accepted,revision,reconnects){
+  netTiming.reconnects=reconnects
   const now=performance.now()
   netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
   if(netTiming.walking&&distance(hero,state)){
@@ -2629,7 +2644,8 @@ const sharedWorld={
   const moved=distance(hero,state)
   if(moved)face(hero,state)
   hero.x=state.x;hero.z=state.z
-  if(typeof state.preview==='string'){
+  if(accepted||!path.length||moved>2)this.predicting=false
+  if(typeof state.preview==='string'&&!this.predicting){
    setPeerMotion(hero,{...state,revision})
   }
   if(accepted&&!state.goal){
@@ -2737,6 +2753,7 @@ const sharedWorld={
  leave(){
   if(!duel.shared)return
   this.controlled=false
+  this.predicting=false
   delete hero.waypoints
   delete hero.motionRevision
   this.charge=undefined
@@ -2793,7 +2810,7 @@ renderer.setAnimationLoop(()=>{
   if(netTiming.rtt!=null){
    const {mode,rtt,count,walking,tileAt,gap}=netTiming
    const interval=walking?Math.max(gap||0,Math.round(now-tileAt)):gap
-   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent'+
+   ui('netStats').textContent=(mode||'Legacy')+' · '+fps+' FPS · '+rtt+' ms RTT · '+count+' sent · '+(netTiming.reconnects||0)+' reconnects'+
     (interval?' · '+interval+' ms between tiles':'')
   }
  }

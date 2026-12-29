@@ -34,6 +34,8 @@ export function createHandler(db, gateway, table, wake) {
         let data
         try { data = JSON.parse(body) } catch { return {statusCode:400} }
         const {x,z,seq,room='world',heading,steps='',kit,clip,hp,max,level,name,chat} = data ?? {}
+        if(data?.resume!==undefined&&(seq!==1||typeof data.resume!=='string'||
+          !/^[a-f0-9-]{36}$/.test(data.resume)))return {statusCode:400}
         if(!validGoal(data?.walk)||data?.charge!==undefined&&
           (!Number.isInteger(data.charge)||!spawns[data.charge]))return {statusCode:400}
         if(name!==undefined&&(typeof name!=='string'||!/^([a-zA-Z0-9_][a-zA-Z0-9_ -]{0,15})?$/.test(name)||name!==name.trim()))return {statusCode:400}
@@ -65,7 +67,7 @@ export function createHandler(db, gateway, table, wake) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,walk:data.walk,charge:data.charge,kit,clip,hp,max,level,name,chat,hits:data.hits,follow:data.follow,claim:data.claim,pvp:data.pvp,push:data.push===true},send,{wake:room==='world'?wake:undefined})
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,walk:data.walk,charge:data.charge,kit,clip,hp,max,level,name,chat,hits:data.hits,follow:data.follow,claim:data.claim,pvp:data.pvp,push:data.push===true},send,{resume:data.resume,wake:room==='world'?wake:undefined})
         break
       }
       default:
