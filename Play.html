@@ -15,6 +15,8 @@ small{color:#c9d5bc}
 nav{position:fixed;right:16px;top:16px;display:grid;gap:6px}
 select,button{font:inherit;color:inherit;background:#243b37;border:1px solid #d3b477;border-radius:4px;padding:9px;cursor:pointer}
 button:hover{background:#496452}
+.enemyTag.peer{color:#8fffe2;border-color:#57bfa7;white-space:nowrap}
+#online[aria-pressed=true]{color:#8fffe2}
 .enemyTag{transform:translate(-50%,-100%);padding:4px 9px;color:#ffcfab}
 
 #lock{color:#ffdb88}
@@ -289,6 +291,7 @@ summary{cursor:pointer}
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
  </button>
  <div id="settingsMenu" hidden>
+  <button id="online" aria-pressed="false">Join multiplayer</button>
   <button id="pk">Disable PvP</button>
   <button id="resetCharacter">Reset character</button>
  </div>
@@ -1374,6 +1377,73 @@ function dashPoint(points,progress){
  }
  return {x:axis('x'),z:axis('z')}
 }
+// One outstanding snapshot at a time. Slow down when alone or stationary.
+function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod')){
+ let socket, timer, enabled=false, retries=0
+ function stop(){
+  clearTimeout(timer)
+  const old=socket
+  socket=null
+  old?.close()
+  render([])
+ }
+ function retry(){
+  stop()
+  if(++retries>3){
+   enabled=false
+   status('Retry multiplayer',false)
+   return
+  }
+  status('Reconnecting…',true)
+  timer=setTimeout(start,1000*2**retries)
+ }
+ function start(){
+  status('Joining…',true)
+  try{ socket=connect() }catch{ return retry() }
+  const ws=socket
+  let seq=0, sent, x, z, waiting=false
+  function sync(){
+   if(ws!==socket)return
+   if(ws.readyState!==1)return retry()
+   ;({x,z}=hero)
+   sent=Date.now()
+   waiting=true
+   clearTimeout(timer)
+   timer=setTimeout(retry,8000)
+   ws.send(JSON.stringify({action:'sync',seq:++seq,x,z}))
+  }
+  timer=setTimeout(retry,10000)
+  ws.onopen=sync
+  ws.onclose=ws.onerror=()=>{if(ws===socket)retry()}
+  ws.onmessage=({data})=>{
+   if(ws!==socket||!waiting)return
+   let msg
+   try{msg=JSON.parse(data)}catch{return}
+   if(msg?.action!=='world'||msg.seq!==seq||!Array.isArray(msg.players))return
+   waiting=false
+   clearTimeout(timer)
+   retries=0
+   render(msg.players)
+   status('Leave · '+(msg.players.length+1)+' online',true)
+   function poll(){
+    const interval=!msg.players.length?4000:x===hero.x&&z===hero.z?1000:500
+    if(Date.now()-sent>=interval)sync()
+    else timer=setTimeout(poll,100)
+   }
+   poll()
+  }
+ }
+ return {
+  toggle(){
+   enabled=!enabled
+   retries=0
+   if(enabled)start()
+   else {stop();status('Join multiplayer',false)}
+  },
+  suspend(){stop()},
+  resume(){if(enabled&&!socket){clearTimeout(timer);start()}}
+ }
+}
 const ui=id=>document.getElementById(id)
 // A steering finger stays down while a separate finger taps the HUD.
 // Track only that tap, ignoring motion and release of the steering finger.
@@ -1857,7 +1927,7 @@ const tunic=profile([[0,-.5],[.44,-.49],[.38,-.3],[.39,-.12],[.49,.19],[.5,.32],
 const skirt=profile([[0,-.5],[.5,-.48],[.45,.06],[.39,.5],[0,.5]])
 const jaw=profile([[0,-.5],[.29,-.45],[.44,-.22],[.5,.1],[.44,.36],[0,.5]])
 const boot=profile([[0,-.5],[.45,-.48],[.5,-.2],[.44,.19],[.28,.48],[0,.5]])
-function actor(x,color){
+function actor(x,color,pickable=true){
  const model=new T.Group(),body=new T.Group(),waist=new T.Group(),head=new T.Group()
  scene.add(model);model.add(waist);waist.add(body);body.add(head)
  model.position.set(x,.1,0)
@@ -1865,7 +1935,7 @@ function actor(x,color){
  const a={x,z:0,hp:20,model,body,head,waist,arms:[],elbows:[],legs:[],knees:[],stride:0,moving:0,heading:0,start:-1000,hurt:-1000}
  function part(parent,x,y,z,w,h,d,c,g=limb){
   const m=shape(x,y,z,w,h,d,c,parent,g)
-  m.userData=a;picks.push(m);return m
+  if(pickable){m.userData=a;picks.push(m)}return m
  }
  const dark=x<0?0x203955:0x562932,leather=0x523728,trim=0xc29454
  part(body,0,1.143,0,.555,.575,.37,color,tunic)
@@ -3601,6 +3671,41 @@ function pose(a,now,dt){
  a.splat.hidden=now-a.hurt>560
  if(!a.splat.hidden)project(a.splat,pos,1.9+(now-a.hurt)/650)
 }
+// Visitors share the walking rig but never enter combat, picking or save state.
+const visitors=new Map()
+function showVisitors(players){
+ const ids=new Set(players.map(p=>p.id))
+ for(const [id,a] of visitors)if(!ids.has(id)){
+  scene.remove(a.model)
+  a.label.remove()
+  a.splat.remove()
+  visitors.delete(id)
+ }
+ for(const {id,x,z} of players){
+  let a=visitors.get(id)
+  if(!a){
+   a=actor(x,0x199e88,false)
+   a.model.position.set(x,.1,z)
+   a.label=document.createElement('div')
+   a.label.className='enemyTag peer'
+   a.label.hidden=true
+   a.label.textContent='Player '+id.slice(0,4).toUpperCase()
+   document.body.append(a.label)
+   visitors.set(id,a)
+  }
+  Object.assign(a,{x,z})
+ }
+}
+const onlineButton=ui('online')
+const network=multiplayer(hero,showVisitors,(text,enabled)=>{
+ onlineButton.textContent=text
+ onlineButton.setAttribute('aria-pressed',String(enabled))
+})
+onlineButton.onclick=()=>network.toggle()
+addEventListener('pagehide',network.suspend)
+addEventListener('pageshow',network.resume)
+document.addEventListener('visibilitychange',()=>document.hidden?network.suspend():network.resume())
+
 say('Travel to the market or copper quarry, or press M for the world map.')
 tick();setInterval(tick,200)
 let last=performance.now()
@@ -3616,6 +3721,12 @@ renderer.setAnimationLoop(()=>{
  const radius=zoom*Math.cos(view.pitch)
  camera.position.set(pos.x+Math.sin(view.yaw)*radius,.65+zoom*Math.sin(view.pitch),pos.z+Math.cos(view.yaw)*radius)
  camera.lookAt(pos.x,.65,pos.z);camera.updateMatrixWorld()
+ for(const a of visitors.values()){
+  pose(a,now,dt)
+  const same=a.x===hero.x&&a.z===hero.z
+  project(a.label,a.model.position,same?3.65:2.36)
+  a.label.hidden=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1||rangeDistance(hero,a)>22
+ }
  project(ui('prayers'),pos,1.05)
  project(ui('vitals'),pos,2.36)
  if(!bubble.hidden)project(bubble,pos,3.1)

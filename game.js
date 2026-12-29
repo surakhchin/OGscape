@@ -1,3 +1,4 @@
+import {multiplayer} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
 import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange} from './world.js'
 const ui=id=>document.getElementById(id)
@@ -483,7 +484,7 @@ const tunic=profile([[0,-.5],[.44,-.49],[.38,-.3],[.39,-.12],[.49,.19],[.5,.32],
 const skirt=profile([[0,-.5],[.5,-.48],[.45,.06],[.39,.5],[0,.5]])
 const jaw=profile([[0,-.5],[.29,-.45],[.44,-.22],[.5,.1],[.44,.36],[0,.5]])
 const boot=profile([[0,-.5],[.45,-.48],[.5,-.2],[.44,.19],[.28,.48],[0,.5]])
-function actor(x,color){
+function actor(x,color,pickable=true){
  const model=new T.Group(),body=new T.Group(),waist=new T.Group(),head=new T.Group()
  scene.add(model);model.add(waist);waist.add(body);body.add(head)
  model.position.set(x,.1,0)
@@ -491,7 +492,7 @@ function actor(x,color){
  const a={x,z:0,hp:20,model,body,head,waist,arms:[],elbows:[],legs:[],knees:[],stride:0,moving:0,heading:0,start:-1000,hurt:-1000}
  function part(parent,x,y,z,w,h,d,c,g=limb){
   const m=shape(x,y,z,w,h,d,c,parent,g)
-  m.userData=a;picks.push(m);return m
+  if(pickable){m.userData=a;picks.push(m)}return m
  }
  const dark=x<0?0x203955:0x562932,leather=0x523728,trim=0xc29454
  part(body,0,1.143,0,.555,.575,.37,color,tunic)
@@ -2227,6 +2228,41 @@ function pose(a,now,dt){
  a.splat.hidden=now-a.hurt>560
  if(!a.splat.hidden)project(a.splat,pos,1.9+(now-a.hurt)/650)
 }
+// Visitors share the walking rig but never enter combat, picking or save state.
+const visitors=new Map()
+function showVisitors(players){
+ const ids=new Set(players.map(p=>p.id))
+ for(const [id,a] of visitors)if(!ids.has(id)){
+  scene.remove(a.model)
+  a.label.remove()
+  a.splat.remove()
+  visitors.delete(id)
+ }
+ for(const {id,x,z} of players){
+  let a=visitors.get(id)
+  if(!a){
+   a=actor(x,0x199e88,false)
+   a.model.position.set(x,.1,z)
+   a.label=document.createElement('div')
+   a.label.className='enemyTag peer'
+   a.label.hidden=true
+   a.label.textContent='Player '+id.slice(0,4).toUpperCase()
+   document.body.append(a.label)
+   visitors.set(id,a)
+  }
+  Object.assign(a,{x,z})
+ }
+}
+const onlineButton=ui('online')
+const network=multiplayer(hero,showVisitors,(text,enabled)=>{
+ onlineButton.textContent=text
+ onlineButton.setAttribute('aria-pressed',String(enabled))
+})
+onlineButton.onclick=()=>network.toggle()
+addEventListener('pagehide',network.suspend)
+addEventListener('pageshow',network.resume)
+document.addEventListener('visibilitychange',()=>document.hidden?network.suspend():network.resume())
+
 say('Travel to the market or copper quarry, or press M for the world map.')
 tick();setInterval(tick,200)
 let last=performance.now()
@@ -2242,6 +2278,12 @@ renderer.setAnimationLoop(()=>{
  const radius=zoom*Math.cos(view.pitch)
  camera.position.set(pos.x+Math.sin(view.yaw)*radius,.65+zoom*Math.sin(view.pitch),pos.z+Math.cos(view.yaw)*radius)
  camera.lookAt(pos.x,.65,pos.z);camera.updateMatrixWorld()
+ for(const a of visitors.values()){
+  pose(a,now,dt)
+  const same=a.x===hero.x&&a.z===hero.z
+  project(a.label,a.model.position,same?3.65:2.36)
+  a.label.hidden=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1||rangeDistance(hero,a)>22
+ }
  project(ui('prayers'),pos,1.05)
  project(ui('vitals'),pos,2.36)
  if(!bubble.hidden)project(bubble,pos,3.1)

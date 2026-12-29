@@ -36,3 +36,24 @@ test('failed writes do not accept a connection', async () => {
   const handler = createHandler({send: async () => { throw Error('write failed') }})
   await assert.rejects(handler(event('$connect')), /write failed/)
 })
+
+test('sync uses caller identity and excludes self, expired records and test rooms', async()=>{
+  const calls=[]
+  const row=(id,ttl=Date.now(),room='world')=>({
+    connectionId:{S:id},playerId:{S:'public-'+id},px:{N:'4'},pz:{N:'2'},
+    expiresAt:{N:String(ttl)},lobby:{S:room}
+  })
+  const handler=createHandler({send(cmd){
+    calls.push(cmd.input)
+    return {Items:[row('caller'),row('other'),row('old',1),row('test',Date.now(),'test')]}
+  }},{send:cmd=>calls.push(cmd.input)},'players')
+  for(const body of ['{','null','{"x":99,"z":0,"seq":1}','{"x":1,"z":0.5,"seq":2}']){
+    assert.equal((await handler({...event('sync'),body})).statusCode,400)
+  }
+  assert.equal(calls.length,0)
+  await handler({...event('sync'),body:JSON.stringify({connectionId:'other',x:-5,z:1,seq:1})})
+  assert.equal(calls[0].Key.connectionId.S,'caller')
+  assert.equal(calls[0].ExpressionAttributeValues[':x'].N,'-5')
+  assert.equal(calls[2].ConnectionId,'caller')
+  assert.deepEqual(JSON.parse(calls[2].Data),{action:'world',seq:1,players:[{id:'public-other',x:4,z:2}]})
+})

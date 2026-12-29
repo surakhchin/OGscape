@@ -15,6 +15,8 @@ small{color:#c9d5bc}
 nav{position:fixed;right:16px;top:16px;display:grid;gap:6px}
 select,button{font:inherit;color:inherit;background:#243b37;border:1px solid #d3b477;border-radius:4px;padding:9px;cursor:pointer}
 button:hover{background:#496452}
+.enemyTag.peer{color:#8fffe2;border-color:#57bfa7;white-space:nowrap}
+#online[aria-pressed=true]{color:#8fffe2}
 .enemyTag{transform:translate(-50%,-100%);padding:4px 9px;color:#ffcfab}
 
 #lock{color:#ffdb88}
@@ -289,6 +291,7 @@ summary{cursor:pointer}
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
  </button>
  <div id="settingsMenu" hidden>
+  <button id="online" aria-pressed="false">Join multiplayer</button>
   <button id="pk">Disable PvP</button>
   <button id="resetCharacter">Reset character</button>
  </div>

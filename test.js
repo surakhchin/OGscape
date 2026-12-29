@@ -1252,3 +1252,30 @@ for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].e
  d.give('Dragon mail',1)
  assert.equal(d.previewLoot(pile)[0].name,'Rune helm')
 }
+
+import {multiplayer} from './multiplayer.js'
+{
+ const sockets=[],frames=[],states=[]
+ const client=multiplayer({x:-5,z:0,gold:99},p=>frames.push(p),s=>states.push(s),()=>{
+  const socket={readyState:1,send(data){this.data=JSON.parse(data)},close(){this.readyState=3}}
+  sockets.push(socket)
+  return socket
+ })
+ assert.equal(sockets.length,0)
+ client.toggle()
+ const [ws]=sockets
+ ws.onopen()
+ assert.deepEqual(ws.data,{action:'sync',seq:1,x:-5,z:0})
+ const response={data:JSON.stringify({action:'world',seq:1,players:[{id:'peer',x:3,z:2}]})}
+ ws.onmessage(response)
+ assert.equal(frames[0][0].id,'peer')
+ ws.onerror()
+ assert.deepEqual(frames.at(-1),[])
+ ws.onmessage(response)
+ assert.deepEqual(frames.at(-1),[])
+ client.resume()
+ assert.equal(sockets.length,2)
+ client.toggle()
+ assert.equal(sockets[1].readyState,3)
+ assert.equal(states.at(-1),'Join multiplayer')
+}

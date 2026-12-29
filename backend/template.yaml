@@ -86,13 +86,25 @@ Resources:
       AuthorizationType: NONE
       Target: !Sub integrations/${Integration}
 
+  SyncRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'sync'
+      AuthorizationType: NONE
+      Target: !Sub integrations/${Integration}
+
   Stage:
     Type: AWS::ApiGatewayV2::Stage
-    DependsOn: [ConnectRoute, DisconnectRoute, PingRoute, InvokeSocket]
+    DependsOn: [ConnectRoute, DisconnectRoute, PingRoute, SyncRoute, InvokeSocket]
     Properties:
       ApiId: !Ref Api
       StageName: prod
       AutoDeploy: true
+      RouteSettings:
+        sync:
+          ThrottlingBurstLimit: 10
+          ThrottlingRateLimit: 8
       DefaultRouteSettings:
         ThrottlingBurstLimit: 5
         ThrottlingRateLimit: 2

@@ -32,3 +32,45 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     await delay(5000)
   }
 }
+
+// Exercise the public protocol in an isolated room, away from real players.
+const room='test-'+crypto.randomUUID()
+const sockets=[]
+async function join(){
+  const ws=new WebSocket(process.argv[2])
+  sockets.push(ws)
+  await waitFor(ws,'open')
+  let seq=0
+  return async x=>{
+    const result=waitFor(ws,'message')
+    ws.send(JSON.stringify({action:'sync',seq:++seq,x,z:0,room}))
+    const msg=JSON.parse((await result).data)
+    if(msg.action!=='world'||msg.seq!==seq)throw Error('Expected world snapshot')
+    return msg.players
+  }
+}
+function waitFor(ws,type){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>finish(null),12000)
+    function finish(event){
+      clearTimeout(timer)
+      ws.removeEventListener(type,finish)
+      ws.removeEventListener('error',finish)
+      ws.removeEventListener('close',finish)
+      if(event?.type===type)resolve(event)
+      else reject(Error('WebSocket failed waiting for '+type))
+    }
+    for(const name of [type,'error','close'])ws.addEventListener(name,finish)
+  })
+}
+try{
+  const a=await join(), b=await join()
+  if((await a(-5)).length)throw Error('Unexpected peer')
+  const [first]=await b(-4)
+  if(first?.x!==-5||(await a(-6))[0]?.x!==-4)throw Error('Missing peer')
+  const [moved]=await b(-4)
+  if(moved?.id!==first.id||moved.x!==-6)throw Error('Movement failed')
+  console.log('Two-player WebSocket movement passed')
+}finally{
+  for(const ws of sockets)ws.close()
+}
