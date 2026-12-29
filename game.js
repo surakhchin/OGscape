@@ -1915,7 +1915,15 @@ mini.onlostpointercapture=mini.onpointercancel=mini.onpointerup=e=>{
  if(dragCamera?.id===e.pointerId)dragCamera=null
 }
 mini.oncontextmenu=e=>e.preventDefault()
-mini.onclick=e=>{if(!rotated||e.detail===0)toggleMap();rotated=false}
+if(touchHUD?.matches){
+ mini.title='Drag to rotate and tilt the camera'
+ mini.setAttribute('aria-label',mini.title)
+}
+mini.onclick=e=>{
+ if(!touchHUD?.matches&&(!rotated||e.detail===0))toggleMap()
+ rotated=false
+}
+ui('mapClose').onclick=toggleMap
 ui('zoomIn').onclick=()=>setZoom(zoom-2)
 ui('zoomOut').onclick=()=>setZoom(zoom+2)
 stick.onpointerdown=e=>{

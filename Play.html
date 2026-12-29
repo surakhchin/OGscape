@@ -102,7 +102,7 @@ h3{font-size:16px;font-weight:normal;color:#ffda89;margin:0 0 10px}
 #quickCombat button[aria-pressed=true]{color:#ffdf93;background:#51432b;border-color:#e6ba63}
 #ready:empty{display:none}
 @media(max-width:740px){#quickCombat{width:188px;height:184px;padding:6px;max-height:31dvh}#quickCombat button{font-size:12px;padding:0 1px}}
-#mapButton{position:fixed;right:108px;top:16px;z-index:2;color:#ffe398}
+#mapButton,#mapClose{position:fixed;right:108px;top:16px;z-index:2;color:#ffe398}
 #travel{position:fixed;right:16px;top:68px;z-index:3;background:#142322f7;border:1px solid #ad915b;border-radius:5px;padding:9px;color:#ffde99}
 summary{cursor:pointer}
 #routes button{display:block;width:100%;text-align:left;margin-top:4px}
@@ -130,7 +130,7 @@ summary{cursor:pointer}
 #chart .legend{font:16px Georgia;fill:#dfeddc}
 #locator,#trail{pointer-events:none}
 #location{color:#9de3d5}
-@media(max-width:560px){#mapButton{top:67px;right:12px}#travel{top:111px}#atlas{width:90vw;padding:8px}#chart .legend{font-size:17px}}
+@media(max-width:560px){#mapButton,#mapClose{top:67px;right:12px}#travel{top:111px}#atlas{width:90vw;padding:8px}#chart .legend{font-size:17px}}
 .skill{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;padding:6px 0}
 .skill progress{width:100%;height:9px;margin:4px 0;accent-color:#eaba5e}
 #xpGain{position:fixed;left:50%;top:18px;transform:translateX(-50%);pointer-events:none;background:#192b22ed;color:#ffe697;padding:9px 15px;border-radius:6px;border:1px solid #af914e}
@@ -238,6 +238,7 @@ summary{cursor:pointer}
  button,summary{user-select:none;-webkit-user-select:none}
  #mini,#stick{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  #mini svg,#stick span{pointer-events:none}
+ aside{z-index:3} /* Keep tabs above the minimap and zoom controls. */
  #cameraZoom{display:flex;justify-content:center;gap:2px;margin-top:1px}
  /* Keep a full thumb target around each smaller glass disc. */
  #cameraZoom button{position:relative;isolation:isolate;width:44px;height:44px;padding:0;border:0;background:transparent;color:white;font:500 22px/1 system-ui;text-shadow:0 1px 3px #0b252b}
@@ -268,6 +269,15 @@ summary{cursor:pointer}
  #itemTools button{width:calc((100% - 58px)/5);padding:2px}
  #panel{padding-inline:5px}
  .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+#mapClose{display:none}
+@media (any-pointer:coarse){
+ #mapClose{display:block;background:#51432b;border-color:#ffdf93}
+ body:has(#atlas[open]) #mapButton{visibility:hidden}
+ #atlas{box-sizing:border-box;top:64px;max-height:calc(100dvh - 76px)}
+}
+@media (any-pointer:coarse) and (max-width:560px){
+ #atlas{top:112px;max-height:calc(100dvh - 124px)}
 }
 </style>
 
@@ -301,9 +311,9 @@ summary{cursor:pointer}
 <button id="food" aria-label="Food pocket" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8C0 2 1 23 10 22l2-1 2 1C23 23 24 2 12 8M12 6Q12 0 20 1Q19 7 12 6"/></svg></button>
 </div></aside>
 <div id="xpGain" hidden></div><div id="preview" hidden></div>
-<button id="mapButton">Map · M</button>
+<button id="mapButton" aria-haspopup="dialog" aria-controls="atlas">Map · M</button>
 <dialog id="atlas" aria-label="World map">
-<form method="dialog"><button aria-label="Close map">×</button></form>
+<form method="dialog"><button type="button" id="mapClose" aria-label="Close map">Map · M</button><button aria-label="Close map">×</button></form>
 <h2>The Alderford Frontier</h2><small id="location"></small>
 <svg id="chart" aria-label="Thirteen walkable regions, north up" viewBox="0 0 1300 720"></svg>
 <small>Click a region to walk there · Blue dot marks you · Mint icons mark sanctuaries · North ↑</small>
@@ -3279,7 +3289,15 @@ mini.onlostpointercapture=mini.onpointercancel=mini.onpointerup=e=>{
  if(dragCamera?.id===e.pointerId)dragCamera=null
 }
 mini.oncontextmenu=e=>e.preventDefault()
-mini.onclick=e=>{if(!rotated||e.detail===0)toggleMap();rotated=false}
+if(touchHUD?.matches){
+ mini.title='Drag to rotate and tilt the camera'
+ mini.setAttribute('aria-label',mini.title)
+}
+mini.onclick=e=>{
+ if(!touchHUD?.matches&&(!rotated||e.detail===0))toggleMap()
+ rotated=false
+}
+ui('mapClose').onclick=toggleMap
 ui('zoomIn').onclick=()=>setZoom(zoom-2)
 ui('zoomOut').onclick=()=>setZoom(zoom+2)
 stick.onpointerdown=e=>{
