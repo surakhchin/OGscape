@@ -51,6 +51,7 @@ export async function changeRoom(db, table, room, caller, move, send){
     const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
     const scene=JSON.parse(saved)
     const receipt=encounter(scene,current,move,revision,time)
+    if(current&&!current.shots&&previous?.shots?.until>time)current.shots=previous.shots
     const encoded=JSON.stringify(scene)
     // A remote fight should not produce pushes for players across the map.
     const changedTiles=[]
@@ -86,7 +87,7 @@ export async function changeRoom(db, table, room, caller, move, send){
     const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z||
       previous.heading!==current.heading||previous.steps!==current.steps||
       previous.kit!==current.kit||previous.level!==current.level||previous.hp!==current.hp||
-      previous.max!==current.max||!!move.clip||previous.name!==current.name||current.speech?.seq===move.seq
+      previous.max!==current.max||!!move.clip||current.shots?.seq===move.seq||previous.name!==current.name||current.speech?.seq===move.seq
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
       if(!self&&!recipient.push)return
@@ -98,8 +99,17 @@ export async function changeRoom(db, table, room, caller, move, send){
           name,speech:speech?.until>Date.now()?{text:speech.text,seq:speech.seq}:undefined,
           attack:attack?.until>Date.now()?{clip:attack.clip,seq:attack.seq}:undefined
         }))
+      // A long shot can enter view from beyond the player visibility radius.
+      const volleys=[]
+      for(const p of roster){
+        if(p===recipient||!(p.shots?.until>time))continue
+        const {x,z,seq,list}=p.shots
+        if(nearby(p,recipient)||list.some(s=>nearby(scene.npcs[s.id],recipient))){
+          volleys.push({id:p.id,x,z,seq,list})
+        }
+      }
       try{
-        await send(recipient.socket,{action:'world',revision,players,population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
+        await send(recipient.socket,{action:'world',revision,players,volleys,population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

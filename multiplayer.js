@@ -95,10 +95,10 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.
  let expiry,hiddenTimer
- function show(players){
+ function show(players,volleys){
   clearTimeout(expiry)
   expiry=undefined
-  render(players)
+  render(players,volleys)
  }
  function stop(recovering=false){
   clearTimeout(timer)
@@ -202,7 +202,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      clearTimeout(timer)
      poll()
     }
-    show(msg.players)
+    show(msg.players,msg.volleys)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){

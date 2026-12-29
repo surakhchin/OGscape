@@ -96,8 +96,13 @@ try{
      moved.name!=='Traveler'||moved.speech?.text!=='Hello!'||moved.attack?.clip!=='Bolt')throw Error('Movement push failed: '+event.data.slice(0,300))
   console.log('Two-player WebSocket movement, equipment, attack and chat passed')
   const strike=damage=>({hits:[{id:0,life:0,kind:'Melee',damage}]})
-  const [watch]=await Promise.all([waitFor(sockets[1],'message'),a(4,strike(8))])
-  if(decode(watch).scene?.npcs[0]?.hp!==12)throw Error('Shared damage missing')
+  const rocket={id:0,life:0,kind:'Bow',style:'Long range',rocket:true,damage:8}
+  const [watch]=await Promise.all([waitFor(sockets[1],'message'),a(-6,{hits:[rocket],kit:'Dragon bazooka'})])
+  const observed=decode(watch)
+  if(observed.scene?.npcs[0]?.hp!==12)throw Error('Shared damage missing')
+  const shot=observed.volleys?.[0]?.list?.[0]
+  if(!shot?.rocket||shot.id!==0||shot.style!=='Long range')throw Error('Missing remote rocket')
+  console.log('Remote long-range rocket passed')
   const kill=await b(6,strike(12))
   const drop=kill.scene.drops[0]
   if(!kill.receipt.hits[0]?.kill||!drop)throw Error('Missing shared kill')

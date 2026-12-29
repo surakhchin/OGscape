@@ -1492,3 +1492,26 @@ import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
  assert.deepEqual(payouts,[ack.receipt])
  client.toggle()
 }
+
+for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow']){
+ const d=setup()
+ d.player.x=-5
+ d.give(item,1)
+ d.fit(item)
+ const slot=catalog[item].slot
+ assert.equal(d.bagCount(item),0)
+ assert(!d.backpackSlots().includes(item))
+ d.give(item,2)
+ assert.equal(d.count(item),3)
+ assert.equal(d.bagCount(item),2)
+ assert(d.backpackSlots().includes(item))
+ assert(!d.trade('store',item,3))
+ assert(d.trade('store',item,1))
+ assert(d.drop(item,d.bagCount(item)))
+ assert.equal(d.fitted[slot],item)
+ assert.equal(d.count(item),1)
+ assert(!d.backpackSlots().includes(item))
+ assert(!d.trade('sell',item,1))
+ d.unfit(slot)
+ assert.equal(d.bagCount(item),1)
+}

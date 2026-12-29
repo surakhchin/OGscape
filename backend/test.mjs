@@ -231,3 +231,23 @@ test('NPC pursuit and retaliation reach observers and late joiners',async()=>{
   assert.equal(npc('late').hp,17)
   assert.equal(npc('late').x,6)
 })
+
+test('long shots reach both nearby observers and players near the target',async()=>{
+  const {run,join,messages}=setup()
+  await join('archer',-24)
+  await join('friend',-23)
+  await join('watcher',6)
+  const hits=[{kind:'Bow',style:'Long range',rocket:true,id:0,life:0,damage:3}]
+  const send=(seq,x,extra)=>run('archer','sync',{seq,x,z:0,push:true,...extra})
+  await send(2,-24,{hits})
+  const last=id=>messages.filter(([to])=>to===id).at(-1)[1]
+  assert.deepEqual(last('archer').volleys,[])
+  assert.equal(last('watcher').players.length,0)
+  for(const id of ['friend','watcher']){
+    assert.deepEqual(last(id).volleys[0].list,hits)
+    assert.equal(last(id).volleys[0].x,-24)
+  }
+  await send(3,-23,{kit:'Rune shield'})
+  assert.equal(last('friend').volleys[0].seq,2)
+  assert.equal(last('friend').volleys[0].list[0].rocket,true)
+})

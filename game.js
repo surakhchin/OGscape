@@ -89,7 +89,7 @@ const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
  if(ui('resetDialog').open)return
- if(e.key==='Escape')showSettings(false)
+ if(e.key==='Escape'){showSettings(false);selectPlayer(null)}
  if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
  if(ui('atlas').open||ui('chest').open)return
@@ -776,13 +776,17 @@ function starBurst(at,now){
 }
 const effects=[],v=new T.Vector3()
 function face(a,b){a.heading=Math.atan2(b.x-a.x,b.z-a.z)}
-function animate(a,b,kind,damage,maximum,absorbed,special){
+function aimAt(end,target){
+ end.copy(target.model.position)
+ end.y+=target.selectionVolume?.position.y??1
+}
+function animate(a,b,kind,damage,maximum,absorbed,special,remote){
  const now=performance.now()
  face(a,b);a.start=now;a.kind=kind
  const melee=kind==='Melee'
  const bow=kind==='Bow'
- const rocket=bow&&a===hero&&duel.launching
- const style=a!==hero?(bow?'Accurate':'Controlled'):bow?duel.bowMode:duel.style
+ const rocket=bow&&(remote?remote.rocket:a===hero&&duel.launching)
+ const style=a!==hero?(bow?remote?.style||'Accurate':'Controlled'):bow?duel.bowMode:duel.style
  a.clip=melee||bow?kind+':'+style:kind
  if(a===hero&&melee&&!duel.weapon){
   a.clip=['Fist:Jab','Fist:Hook','Fist:Uppercut'][a.punchIndex||0]
@@ -819,14 +823,15 @@ function animate(a,b,kind,damage,maximum,absorbed,special){
  }
  const origin=a.model.position.clone()
  const end=b.model.position.clone()
- origin.y+=rocket?1.52:a.role==='dragon'?2.25:1.1;end.y+=1
+ origin.y+=rocket?1.52:a.role==='dragon'?2.25:1.1
+ aimAt(end,b)
  const height=rocket?.33:bow?({'Rapid fire':.1,Accurate:.22,'Long range':1.85})[style]:({Root:-.78,Ember:1.15,Drain:.62,Bolt:.1})[kind]??.45
  const empowered=special==='Empower'
  if(empowered&&obj)obj.scale.setScalar(1.8)
  const start=now+(melee?0:release)+(special==='Double Tap'?190:0)
  const duration=charging?a.dash.duration:melee?release:rocket?560:bow?(style==='Long range'?510:280):420
  if(b!==hero&&!duel.shared&&damage>=b.hp)b.fallAt=start+duration
- effects.push({obj,rocket,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
+ effects.push({obj,rocket,life:b.life,start,origin,end,b,damage,maximum,absorbed,special,kind,height,duration})
 
 }
 const duel=new Duel(hero,bot,say,animate)
@@ -1106,7 +1111,7 @@ function dropItem(n,amount){
 }
 function dropOnGround(){
  const n=dragging.dataset.action
- if(duel.backpackSlots()[Number(dragging.dataset.slot)]===n)dropItem(n,1)
+ if(duel.bagCount(n)&&duel.backpackSlots()[Number(dragging.dataset.slot)]===n)dropItem(n,1)
  endDrag()
 }
 function finishSlotDrag(target){
@@ -1280,7 +1285,7 @@ function refresh(){
    const label=itemName(n)+(pinned.includes(n)?'<small class="ability" id="ability'+i+'"></small>':'')
    if(!d.count(n))return '<button class="slot reserved" disabled>'+icon(n)+label+'</button>'
    const info=catalog[duel.fitted[n]||n]?.detail||descriptions[n]||'Used in the Spells tab.'
-   return '<button class="slot" '+drag+(catalog[n]||pinned.includes(n)||n in d.armor?'':'title="'+info+'"')+' data-action="'+n+'"'+toggle+'>'+icon(d.fitted[n]||n)+(n in pocketFor||n in d.goods?'<strong>'+d.count(n)+'</strong>':'')+label+'</button>'
+   return '<button class="slot" '+drag+(catalog[n]||pinned.includes(n)||n in d.armor?'':'title="'+info+'"')+' data-action="'+n+'"'+toggle+'>'+icon(d.fitted[n]||n)+(n in pocketFor||n in d.goods?'<strong>'+d.bagCount(n)+'</strong>':'')+label+'</button>'
   }).join('')+'<div class="slot"></div>'.repeat(Math.max(0,(viewItem?4:16)-slots.length))+'</div>'
   if(viewItem){
    const available=d.itemsIn('').filter(n=>pocketFor[n]===viewItem)
@@ -1439,7 +1444,8 @@ ui('panel').oncontextmenu=e=>{
  const n=duel.fitted[slot]||slot
  const removable=!!duel.fitted[slot]||duel.weapon===slot||slot==='Shield'&&duel.shield||!!duel.armor[slot]
  menu.hidden=true
- ui('itemTitle').textContent=itemName(n)+' × '+duel.count(n)
+ const available=()=>removable?1:duel.bagCount(n)
+ ui('itemTitle').textContent=itemName(n)+' × '+available()
  const transfer=ui('transfer')
  transfer.hidden=!removable&&!Object.hasOwn(pocketFor,n)
  transfer.textContent=removable||duel.locations[n]?'Add to backpack':'Store in '+pockets[pocketFor[n]]
@@ -1457,14 +1463,14 @@ ui('panel').oncontextmenu=e=>{
   if(location!==undefined)say(itemName(n)+' moved to '+(pockets[location]||'backpack')+'.')
   refresh()
  }
- ui('dropAll').hidden=duel.count(n)<2
+ ui('dropAll').hidden=available()<2
  ui('inspect').onclick=()=>{itemMenu.hidden=true;inspectItem(n)}
  function drop(amount){
   itemMenu.hidden=true
   dropItem(n,amount)
  }
  ui('dropOne').onclick=()=>drop(1)
- ui('dropAll').onclick=()=>drop(duel.count(n))
+ ui('dropAll').onclick=()=>drop(available())
  itemMenu.hidden=false
  fitMenu(e.clientX,e.clientY,itemMenu)
 }
@@ -1526,12 +1532,17 @@ function pick(e){
   if(e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom)return {hit:enemy,goal:enemy}
  }
  ray.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera)
- const hit=ray.intersectObjects(picks,false).find(h=>h.object.visible&&(!h.object.userData.role||h.object.userData.hp))?.object.userData
+ const objects=peerVolumes.size?[...picks,...peerVolumes]:picks
+ const hit=ray.intersectObjects(objects,false).find(({object})=>{
+  const actor=object.userData
+  return object.visible&&(!(actor.role||actor.peerId)||actor.hp)
+ })?.object.userData
  if(!hit||hit===hero)for(const enemy of enemies)if(enemy.hp&&nearCharacter(e,enemy))return {hit:enemy,goal:enemy}
  const point=ray.ray.intersectPlane(ground,new T.Vector3())
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
+ if(obj?.peerId)return (selectedPlayer===obj?'Clear target · ':'Target · ')+obj.name
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
  if(obj?.kind==='rest')return 'Rest at the inn · Restore HP'
@@ -1563,7 +1574,7 @@ function hover(dt){
   for(const part of obj.parts)part.material.emissive.setHex(obj.role?0xc6922c:0x936619)
   highlighted.add(obj)
  }
- canvas.style.cursor=selected||hit?.parts?'pointer':'crosshair'
+ canvas.style.cursor=selected||hit?.peerId||hit?.parts?'pointer':'crosshair'
  const text=verb(hit)||verb(interactionTarget)
  preview.hidden=!text
  if(preview.textContent!==text)preview.textContent=text
@@ -1584,7 +1595,7 @@ function openChest(obj){
    if(!names.length)list.append('Nothing here yet.')
    for(const n of names){
     const buying=action==='buy'
-    const amount=action==='withdraw'?duel.vault.get(n):duel.count(n)
+    const amount=action==='withdraw'?duel.vault.get(n):duel.bagCount(n)
     const row=document.createElement('section')
     row.setAttribute('data-gear',n)
     row.innerHTML=icon(n)+'<span>'+itemName(n)+' × '+amount+'</span>'
@@ -1637,7 +1648,7 @@ function openChest(obj){
    note.textContent='Backpack drops only. Equipped gear, shortcuts, food, pockets and purchases stay safe.'
    list.append(note)
    if(category==='Supplies')group('Buy supplies','buy',Object.keys(buyPrices).filter(n=>!catalog[n]))
-   else if(category==='Sell')group('Sell individual stacks','sell',duel.inventory.filter(n=>Object.hasOwn(prices,n)&&!Object.values(duel.fitted).includes(n)))
+   else if(category==='Sell')group('Sell individual stacks','sell',duel.inventory.filter(n=>Object.hasOwn(prices,n)&&duel.bagCount(n)>0))
    else{
     const tiers=document.createElement('div')
     tiers.className='shopFilters'
@@ -1666,7 +1677,7 @@ function openChest(obj){
   }
   else{
    group('In storage','withdraw',[...duel.vault.keys()])
-   group('Carried items','store',duel.inventory.filter(n=>!duel.fitted[n]&&!Object.values(duel.fitted).includes(n)))
+   group('Carried items','store',duel.inventory.filter(n=>!duel.fitted[n]&&duel.bagCount(n)>0))
   }
  }
  draw();dialog.showModal()
@@ -1841,12 +1852,15 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')menu.hidden=true})
 renderer.domElement.onpointerdown=e=>{
  if(e.button!==0)return
  const {hit,goal}=pick(e)
+ if(hit?.peerId)return selectPlayer(selectedPlayer===hit?null:hit)
+ selectPlayer(null)
  if(hit?.role)return attackEnemy(hit)
  walkTo(goal,hit?.parts?hit:null)
 }
 renderer.domElement.oncontextmenu=e=>{
  e.preventDefault()
  const {hit,goal}=pick(e)
+ if(hit?.peerId){menu.hidden=true;return selectPlayer(hit)}
  menuTarget=hit
  ui('use').style.display=!hit?.role&&hit?.parts?'block':'none'
  ui('use').textContent=verb(hit)
@@ -2292,10 +2306,31 @@ function visitorOutfit(kit){
  if(outfit.weapon==='Bow'||outfit.weaponSpec?.two)outfit.shield=false
  return outfit
 }
-const visitors=new Map()
-function showVisitors(players){
+const visitors=new Map(),peerVolumes=new Set()
+const peerCylinder=new T.CylinderGeometry(.7,.7,2.2,12)
+const peerMaterial=new T.MeshBasicMaterial({visible:false})
+const playerRing=new T.Mesh(new T.RingGeometry(.68,.78,40),new T.MeshBasicMaterial({color:0x72ffde,side:T.DoubleSide}))
+playerRing.rotation.x=-Math.PI/2
+playerRing.position.y=.06
+let selectedPlayer=null
+function selectPlayer(player){
+ if(selectedPlayer){
+  selectedPlayer.model.remove(playerRing)
+  selectedPlayer.label.classList.toggle('targeted',false)
+ }
+ selectedPlayer=player
+ if(player){
+  player.model.add(playerRing)
+  player.label.classList.toggle('targeted',true)
+ }
+}
+
+const lastVolley=new Map()
+function showVisitors(players,volleys=[]){
  const ids=new Set(players.map(p=>p.id))
  for(const [id,a] of visitors)if(!ids.has(id)){
+  if(selectedPlayer===a)selectPlayer(null)
+  peerVolumes.delete(a.selectionVolume)
   scene.remove(a.model)
   a.kit.dispose()
   a.label.remove()
@@ -2308,6 +2343,12 @@ function showVisitors(players){
   if(!a){
    a=actor(x,0x199e88,false)
    a.kit=createKit(a)
+   a.peerId=id
+   a.selectionVolume=new T.Mesh(peerCylinder,peerMaterial)
+   a.selectionVolume.position.y=1.05
+   a.selectionVolume.userData=a
+   a.model.add(a.selectionVolume)
+   peerVolumes.add(a.selectionVolume)
    a.model.position.set(x,.1,z)
    a.label=document.createElement('button')
    a.caption=document.createElement('span')
@@ -2337,6 +2378,8 @@ function showVisitors(players){
    a.hideWords=performance.now()+4500
    say(a.name+' · '+speech.text,'speech')
   }
+  a.hp=hp??1
+  if(!a.hp&&selectedPlayer===a)selectPlayer(null)
   const caption=a.name+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
   if(a.caption.textContent!==caption)a.caption.textContent=caption
   if(attack&&attack.seq!==a.lastAttack&&Object.hasOwn(clips,attack.clip)){
@@ -2347,6 +2390,20 @@ function showVisitors(players){
   }
   setPeerMotion(a,player)
  }
+ const active=new Set(volleys.map(v=>v.id))
+ for(const id of lastVolley.keys())if(!active.has(id))lastVolley.delete(id)
+ for(const {id,x,z,seq,list} of volleys){
+  if(lastVolley.get(id)===seq)continue
+  lastVolley.set(id,seq)
+  const shooter=visitors.get(id)??{x,z,model:{position:new T.Vector3(x,.1,z)}}
+  list.forEach((shot,i)=>{
+   const target=enemies[shot.id]
+   const clip=shot.kind==='Bow'?'Bow:'+(shot.style||'Accurate'):shot.kind
+   if(target&&target.life===shot.life&&Object.hasOwn(clips,clip)){
+    animate(shooter,target,shot.kind,shot.damage,false,0,i?'Double Tap':'',shot)
+   }
+  })
+ }
 }
 // Keep online drops separate from the solo auto-pickup map. Only a private
 // receipt can add items, even when two players reach a pile together.
@@ -2354,7 +2411,8 @@ const sharedPiles=new Map()
 const sharedWorld={
  hits:[],due:Infinity,
  hit(enemy,kind,damage){
-  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage})
+  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,
+   ...(kind==='Bow'?{style:duel.bowMode,rocket:duel.launching}:{})})
  },
  following(){
   return bot.aggro&&bot.hp&&(duel.alert||duel.locked||duel.escape)
@@ -2495,7 +2553,15 @@ renderer.setAnimationLoop(()=>{
   pose(a,now,dt)
   const same=a.x===hero.x&&a.z===hero.z
   project(a.label,a.model.position,same?3.65:2.36)
-  a.label.hidden=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1||rangeDistance(hero,a)>22
+  const tiles=rangeDistance(hero,a)
+  a.label.hidden=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1||tiles>24
+  if(a===selectedPlayer){
+   const info='Target · '+Math.ceil(tiles)+' tiles'
+   if(a.targetInfo!==info){
+    a.targetInfo=info
+    a.label.setAttribute('data-target',info)
+   }
+  }
  }
  project(ui('prayers'),pos,1.05)
  project(ui('vitals'),pos,2.36)
@@ -2523,7 +2589,7 @@ renderer.setAnimationLoop(()=>{
   if(f<0)continue
   if(obj){
    obj.visible=true
-   if((b.hp||b.fallAt!=null)&&distance(b,end)<3)end.copy(b.model.position).add(v.set(0,1,0))
+   if(b.life===effects[i].life)aimAt(end,b)
    obj.position.copy(origin).lerp(end,Math.min(1,f))
    obj.position.y+=Math.sin(f*Math.PI)*height
    if(rocket)obj.lookAt(end)
@@ -2532,6 +2598,7 @@ renderer.setAnimationLoop(()=>{
    if(kind==='Drain'||kind==='Weaken')obj.scale.setScalar((special==='Empower'?1.8:1)*(1+.28*Math.sin(f*12)))
   }
   if(f>=1){
+   if(b.life!==effects[i].life){if(obj)scene.remove(obj);effects.splice(i,1);continue}
    if(special==='Charge')end.copy(b.model.position).add(v.set(0,1,0))
    if(rocket||special==='Empower'||special==='Charge')starBurst(end,now)
    if(obj)scene.remove(obj)

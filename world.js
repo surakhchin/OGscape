@@ -264,11 +264,15 @@ export class Duel {
   this.locations[item]=this.locations[item]?'':pocketFor[item]
   return this.locations[item]
  }
+ bagCount(item){
+  const slot=catalog[item]?.slot
+  return this.count(item)-Number(!!slot&&this.fitted[slot]===item)
+ }
  itemsIn(view){
   const stacks=Object.keys(pocketFor).filter(n=>this.locations[n]===view&&this.count(n))
   if(view)return stacks
   const armor=Object.keys(this.armor).filter(n=>this.owned.has(n)&&!this.armor[n])
-  return [...pinned,...armor,...stacks,...Object.keys(this.goods).filter(n=>this.goods[n]&&n!=='Coins'&&!Object.values(this.fitted).includes(n))]
+  return [...pinned,...armor,...stacks,...Object.keys(this.goods).filter(n=>this.bagCount(n)>0&&n!=='Coins')]
  }
  backpackSlots(){
   const remaining=new Set(this.itemsIn('').slice(pinned.length))
@@ -339,6 +343,7 @@ export class Duel {
  }
  trade(action,item,n=1){
   if(!safe(this.player)||!Number.isInteger(n)||n<1)return false
+  if((action==='store'||action==='sell')&&n>this.bagCount(item))return false
   const stored=this.vault.get(item)||0
   if(action==='buy'){
    if(!Object.hasOwn(buyPrices,item)||this.goods.Coins<buyPrices[item]*n)return false

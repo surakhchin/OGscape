@@ -146,6 +146,8 @@ summary{cursor:pointer}
 #playerName{width:100%;box-sizing:border-box;font:16px Georgia;color:white;background:#0f211e;border:1px solid #ad915b;border-radius:4px;margin-top:4px;padding:6px}
 #talk{float:right;pointer-events:auto;min-height:36px;margin-left:6px;color:#8fffe2}
 button.enemyTag.peer{pointer-events:auto;font: bold 13px Georgia;cursor:pointer}
+button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73ffda;box-shadow:0 0 0 2px #0a201d,0 0 12px #73ffda66}
+.peer.targeted::before{content:attr(data-target);display:block;font:600 11px system-ui;color:#8fffe2;letter-spacing:.04em}
 .peer .words{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(230px,65vw);white-space:normal;overflow-wrap:anywhere;background:#102521ef;color:#ffeb79;font:bold 16px Georgia;padding:5px 10px;border-radius:9px;pointer-events:none}
 #chatLine{width:100%;box-sizing:border-box;pointer-events:auto;font:inherit;background:#0f211e;border:1px solid #c6a86b;padding:6px;color:white}
 #bubble{position:fixed;pointer-events:none;transform:translate(-50%,-100%);max-width:240px;overflow-wrap:anywhere;text-align:center;font:bold 16px Georgia;color:#ffeb79;text-shadow:0 1px 3px #000,1px 1px #000;background:#142323cc;border-radius:9px;padding:5px 10px}

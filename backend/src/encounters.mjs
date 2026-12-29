@@ -1,4 +1,4 @@
-import {spawns,rewards,rollGear,distance,rangeDistance,sharedFrontier,safe,open,recipes} from './rules.mjs'
+import {bowModes,spawns,rewards,rollGear,distance,rangeDistance,sharedFrontier,safe,open,recipes} from './rules.mjs'
 
 const tile=n=>Number.isInteger(n)&&Math.abs(n)<=76
 export function validEncounter({hits=[],follow,claim}){
@@ -53,6 +53,11 @@ export function encounter(state,actor,move,revision,now){
     n.hp-=damage
     result.hits??=[]
     result.hits.push({id:n.id,kind:hit.kind,damage,kill:!n.hp})
+    if(hit.kind!=='Melee'){
+      const style=bow&&typeof hit.style==='string'&&Object.hasOwn(bowModes,hit.style)?hit.style:undefined
+      actor.shots??={x:actor.x,z:actor.z,seq:move.seq,until:now+1200,list:[]}
+      actor.shots.list.push({id:n.id,life:n.life,kind:hit.kind,style,rocket:bow&&hit.rocket===true,damage})
+    }
     if(!n.hp){
       delete n.owner
       n.revive=now+6000
