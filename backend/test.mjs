@@ -703,3 +703,26 @@ test('only Alderford protects players, up to its edge on the main bridge',()=>{
     assert.equal(p.spent.Arrows??0,allowed?1:0)
   }
 })
+
+test('shortcuts between melee rounds fire once without advancing the lock',()=>{
+  const a={id:'a',x:6,z:0,hp:100,max:100,level:10,kit:'Steel sword'}
+  const b={...a,id:'b',x:7,profile:profile(),spent:{}}
+  const attack=(time,ability,mode='Melee')=>advancePvp([a,b],a,structuredClone(a),
+    profile({command:'attack',target:'b',mode,ability}),time,time,()=>.5)
+  attack(1000)
+  const first=b.hp
+  attack(1100,'Steel sword')
+  assert.equal(a.fx.special,'Charge')
+  assert.ok(b.hp<first)
+  const after=b.hp
+  attack(1150,'Steel sword')
+  assert.equal(b.hp,after)
+  a.kit='Bow'
+  attack(1300,'Bow','Bow')
+  assert.equal(a.fx.special,'Double Tap')
+  assert.equal(a.spent.Arrows,2)
+  assert.equal(a.bout.next,2200)
+  assert.equal(a.bout.rounds,1)
+  assert.equal(b.bout.rounds,1)
+  assert.equal(b.fx.revision,1000)
+})

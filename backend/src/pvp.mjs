@@ -38,9 +38,9 @@ function spend(p,cost){
   }
   return true
 }
-function turn(p,q,now,random){
+function turn(p,q,now,random,specialOnly=false){
   const b=p.bout??p
-  if(b.food){
+  if(b.food&&!specialOnly){
     const food=b.food
     delete b.food
     if(p.hp<p.max&&spend(p,{[food]:1})){
@@ -58,7 +58,7 @@ function turn(p,q,now,random){
   const equippedSlot=weapon||p.kit?.split('|')[0]===slot
   const special=equippedSlot&&b.ability===slot&&!(p.cooldowns?.[slot]>now)?abilities[slot]:undefined
   delete b.ability
-  if(!special&&p.reload>now)return
+  if(!special&&(specialOnly||p.reload>now))return
   const double=special==='Double Tap',boost=special==='Empower'?2:1
   const cost=magic?{...recipes[kind]}:bow&&!rocket?{Arrows:double?2:1}:{}
   delete cost.Air
@@ -185,7 +185,21 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
       delete a.goal
     }
   }
-  if(cmd==='attack'&&input.ability&&input.target===q.id)p.bout.ability=input.ability
+  if(cmd==='attack'&&input.ability&&input.target===q.id){
+    p.bout.ability=input.ability
+    // Like NPC abilities, a shortcut between swings does not advance rounds.
+    if(now<p.bout.next){
+      const event=turn(p,q,now,random,true)
+      delete p.bout.ability
+      if(event){
+        recordHit(p,q,event,revision,now,mark)
+        q.hp=Math.max(0,q.hp-damageOf(event))
+        mark(q)
+        finish(p,q,end)
+      }
+      return dirty
+    }
+  }
   if(cmd==='retreat'&&p.bout.rounds>=3&&!(p.root>now)){
     end(p,'Combat ended');end(q,'Combat ended')
     q.stunned=now+2000
@@ -203,7 +217,8 @@ function resolveRound(p,q,revision,now,random,mark,end){
     actor.bout.rounds++
     actor.bout.until=now+15000
     actor.bout.next=now+1200
-    recordHit(actor,enemy,event,revision,now,mark)
+    if(event)recordHit(actor,enemy,event,revision,now,mark)
+    else mark(actor)
   }
   p.hp=Math.max(0,p.hp-damageOf(b))
   q.hp=Math.max(0,q.hp-damageOf(a))

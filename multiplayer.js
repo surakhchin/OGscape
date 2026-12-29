@@ -57,6 +57,25 @@ function interpolatePeer(a,dt){
  return Math.hypot(dx,dz)
 }
 
+// Both local clicks and server confirmations can start behind the rendered
+// character. Keep the untraversed part of a shared path, including corners.
+function passedTiles(pos,tiles){
+  for(let i=tiles.length-1;i>0;i--){
+   const t=tiles[i],prev=tiles[i-1]
+   const along=(pos.x-prev.x)*(t.x-prev.x)+(pos.z-prev.z)*(t.z-prev.z)
+   const across=(pos.x-prev.x)*(t.z-prev.z)-(pos.z-prev.z)*(t.x-prev.x)
+   if(along>0&&along<=1&&Math.abs(across)<.001){
+    return i
+   }
+  }
+  return 0
+}
+export function previewRoute(actor,path){
+ const tiles=[{x:actor.x,z:actor.z},...path]
+ const start=Math.max(1,passedTiles(actor.model.position,tiles))
+ return tiles.slice(start,start+3)
+}
+
 export function setPeerMotion(a,p){
  // A worker can confirm several tiles for one input sequence. Reconcile
  // the visual path by room revision, leaving gameplay on confirmed x/z.
@@ -102,15 +121,7 @@ export function setPeerMotion(a,p){
  if(index>0&&index<=4&&gap<=10)next.unshift(...pending.slice(0,index))
  else if(index<0&&next.length>1){
   // We may already be partway along the new path. Avoid walking backwards.
-  for(let i=next.length-1;i>0;i--){
-   const t=next[i],prev=next[i-1]
-   const along=(pos.x-prev.x)*(t.x-prev.x)+(pos.z-prev.z)*(t.z-prev.z)
-   const across=(pos.x-prev.x)*(t.z-prev.z)-(pos.z-prev.z)*(t.x-prev.x)
-   if(along>0&&along<=1&&Math.abs(across)<.001){
-    next.splice(0,i)
-    break
-   }
-  }
+  next.splice(0,passedTiles(pos,next))
  }
  if(typeof p.preview==='string'&&next.length){
   // Estimate the distance to the confirmation along the remaining route.
@@ -123,7 +134,7 @@ export function setPeerMotion(a,p){
  a.waypoints=next
  a.finalHeading=p.steps?undefined:p.heading
  // Reserve snapping for teleports. Catch up gradually after network jitter.
- if(gap>10){
+ if(gap>10&&p.fx?.special!=='Charge'){
   pos.x=p.x
   pos.z=p.z
  }
@@ -241,7 +252,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
    const urgent=world?.dirty()
    const intent=controlled&&!same(goal(),lastGoal)
    const stalled=controlled&&lastGoal&&Date.now()-lastPosition>1200
-   const interval=intent||stalled?inputInterval:urgent?combatInterval:moveInterval
+   const interval=intent||stalled||controlled&&world?.shortcutPending?inputInterval:urgent?combatInterval:moveInterval
    if(elapsed<interval){
     const delay=controlled?40:world?Math.max(40,combatInterval-elapsed):interval
     timer=setTimeout(poll,Math.min(interval-elapsed,delay))
@@ -284,7 +295,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      moveInterval=combatInterval
      lastPosition=Date.now()
      const accepted=msg.self.seq===seq&&same(goal(),lastGoal)
-     world.position(msg.self,accepted,version,reconnects)
+     world.position({...msg.self,fx:msg.pvp?.fx},accepted,version,reconnects)
      if(accepted)lastGoal=msg.self.goal
      for(const peer of msg.players){
       peer.serverTime=msg.serverTime

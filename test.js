@@ -1253,7 +1253,7 @@ for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].e
  assert.equal(d.previewLoot(pile)[0].name,'Rune helm')
 }
 
-import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
+import {multiplayer,setPeerMotion,advancePeer,previewRoute} from './multiplayer.js'
 {
  const sockets=[],frames=[],states=[]
  const client=multiplayer({x:-5,z:0,gold:99,heading:1.5},p=>frames.push(p),s=>states.push(s),()=>{
@@ -1627,4 +1627,18 @@ for(const item of ['Dragon mail','Dragon boots','Dragon shield','Dragon longbow'
  confirm(30)
  assert.ok(advancePeer(actor,100)<1e-6)
  assert.deepEqual(actor.model.position,tiles.at(-1))
+}
+
+// A second click extends a route while the logical tile is behind the model.
+{
+ const actor={x:0,z:0,model:{position:{x:1.6,z:0}},walkRate:1}
+ const path=[{x:1,z:0},{x:2,z:0},{x:2,z:1},{x:2,z:2}]
+ actor.waypoints=previewRoute(actor,path)
+ assert.deepEqual(actor.waypoints,path.slice(1))
+ advancePeer(actor,40)
+ assert.ok(actor.model.position.x>1.6)
+ actor.model.position={x:2,z:.5}
+ assert.deepEqual(previewRoute(actor,path),path.slice(2))
+ setPeerMotion(actor,{x:18,z:0,preview:'',revision:5,fx:{special:'Charge'}})
+ assert.equal(actor.model.position.x,2)
 }

@@ -1,4 +1,4 @@
-import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
+import {multiplayer,setPeerMotion,advancePeer,previewRoute} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
 import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
 const ui=id=>document.getElementById(id)
@@ -1327,6 +1327,7 @@ function usePinned(action){
   arena.ability=duel.weapon===action&&duel.clock>=duel.abilityReady[action]?action:undefined
   if(arena.stage==='locked'&&arena.ability&&!arena.command)arena.command='attack'
   else arena.fire()
+  if(arena.command==='attack')path=[]
  }
  else{
   const alive=bot.hp
@@ -1840,13 +1841,14 @@ function previewWalk(){
  const first=path[0]
  if(distance(hero,first)!==1)return
  delete hero.routePlan
- hero.waypoints=path.slice(0,3)
+ hero.waypoints=previewRoute(hero,path)
  hero.catchUp=0
  hero.walkRate=1
  hero.finalHeading=undefined
  sharedWorld.predicting=true
 }
 function walkTo(goal,tree=null){
+ if(!tree&&!interactionTarget&&!arena.active&&!duel.action&&!duel.locked&&path.length&&!distance(path.at(-1),goal))return
  arena.clearFocus()
  if(arena.active){
   if(arena.ready)arena.escapeTo={x:goal.x,z:goal.z}
@@ -2092,15 +2094,18 @@ function collectDrops(alive){
   if(pickup.items.size)say((alive&&!bot.hp?bot.name+' defeated. ':'')+'Auto-picked up '+contents(pickup)+'.')
  }
 }
-duel.onCharge=(steps,duration,target)=>{
- if(sharedWorld.controlled)sharedWorld.charge=enemies.indexOf(target)
- const pos=hero.model.position
+function chargeDash(actor,steps,duration,target){
+ const pos=actor.model.position
  const points=[{x:pos.x,z:pos.z},...steps]
  if(!steps.length){
-  const {x,z}=hero
+  const {x,z}=actor
   points.push({x:x+.38*(target.x-x),z:z+.38*(target.z-z)},{x,z})
  }
- hero.dash={start:performance.now(),duration,points,target}
+ actor.dash={start:performance.now(),duration,points,target}
+}
+duel.onCharge=(steps,duration,target)=>{
+ if(sharedWorld.controlled)sharedWorld.charge=enemies.indexOf(target)
+ chargeDash(hero,steps,duration,target)
 }
 function tick(){
  if(steer?.active)arena.clearFocus()
@@ -2368,6 +2373,7 @@ function attackPlayer(player){
  if(!duel.shared||!player.pvp||player.dueling)return
  if(!openPvp(hero,player))return say('Both players must be outside Alderford.')
  if(duel.locked&&!duel.leave())return
+ if(arena.focus===player.peerId)return
  const opener=duel.opener
  arena.clearFocus()
  stop();duel.reset()
@@ -2536,10 +2542,17 @@ const arena={
   this.next=0
  },
  apply(state){
-  const now=performance.now(),old=this.stage
+  const now=performance.now(),old=this.stage,previousFoe=this.bout?.foe
   if(state.id!==this.id){this.spent={};this.seen=undefined;this.id=state.id}
   this.bout=state.bout
-  if(this.bout){this.focus=this.ability=undefined}
+  if(this.bout){
+   // A movement push or the opening hit may arrive between keydown and send.
+   if((this.focus??previousFoe)!==this.bout.foe){
+    this.ability=undefined
+    if(this.command==='attack')this.command=undefined
+   }
+   this.focus=undefined
+  }
   this.root=now+(state.rooted||0)
   this.next=now+(this.bout?.wait??state.reload??0)
   this.due=this.bout?now+this.bout.expires:Infinity
@@ -2574,6 +2587,7 @@ const arena={
    }else if(state.result.message==='Victory')this.clearFocus()
   }
   if(old&&!this.bout){
+   this.command=this.ability=undefined
    const goal=this.escapeTo
    this.escapeTo=null
    selectPlayer(null)
@@ -2595,7 +2609,8 @@ const arena={
   if(!target||!fx.kind)return
   if(fx.special==='Charge'){
    const {x,z}=actor.model.position
-   actor.dash={start:performance.now(),duration:350,points:[{x,z},{x:actor.x,z:actor.z}],target}
+   const gap=Math.hypot(actor.x-x,actor.z-z)
+   chargeDash(actor,gap<.5?[]:[{x:actor.x,z:actor.z}],280+85*Math.sqrt(gap),target)
   }
   animate(actor,target,fx.kind,fx.damage,false,fx.absorbed,fx.second?'':fx.special,fx)
   if(fx.second)animate(actor,target,fx.kind,fx.second.damage,false,fx.second.absorbed,'Double Tap',fx)
@@ -2663,6 +2678,7 @@ const sharedWorld={
   }
  },
  hits:[],due:Infinity,
+ get shortcutPending(){return arena.command==='attack'&&!!arena.ability},
  hit(enemy,kind,damage){
   if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,
    ...(kind==='Bow'?{style:duel.bowMode,rocket:duel.launching}:{})})
