@@ -1,4 +1,4 @@
-import {route,distance,rangeDistance,chargeRange,canFight,open,key,catalog,spawns,sharedFrontier} from './rules.mjs'
+import {route,distance,rangeDistance,chargeRange,canFight,open,key,catalog,spawns,openPvp} from './rules.mjs'
 import {scenery} from './terrain.mjs'
 import {stepMs} from './simulation.mjs'
 import {inRange} from './pvp.mjs'
@@ -49,7 +49,7 @@ export function requestWalk(p,old,move,scene,time,peers=[]){
   const weapon=p.kit?.split('|')[0]
   const input=move.pvp
   const rival=input?.enabled&&!(old.stunned>time)&&!(old.cooldowns?.['Steel sword']>time)&&input.command==='attack'&&input.mode==='Melee'&&input.ability==='Steel sword'&&
-    peers.find(q=>q.id===input.target&&q.profile?.enabled&&!q.bout&&q.hp&&sharedFrontier(p,q))
+    peers.find(q=>q.id===input.target&&q.profile?.enabled&&!q.bout&&q.hp&&openPvp(p,q))
   if((rival||move.charge!==undefined&&
      move.hits?.some(h=>h.id===move.charge&&h.kind==='Melee'&&h.life===(scene.npcs[h.id]?.life??0)))&&!old.bout&&time>=p.chargeAt&&
      (weapon==='Steel sword'||catalog[weapon]?.slot==='Steel sword')){
@@ -59,7 +59,7 @@ export function requestWalk(p,old,move,scene,time,peers=[]){
     if(enemy.hp&&rangeDistance(p,enemy)<=chargeRange){
       const path=route(p,enemy,1,distance,obstacles(scene))
       const end=path?.at(-1)??p
-      if(path&&canFight({...end,pk:true},enemy)){
+      if(path&&(rival?distance(end,rival)===1&&openPvp(end,rival):canFight({...end,pk:true},enemy))){
         p.x=end.x;p.z=end.z
         p.chargeAt=time+15000
         p.stepAt=time+stepMs
@@ -103,7 +103,7 @@ function advanceTile(p,roster,scene,time){
     return n.hp&&!distance(n,next)
   })||
     locked&&(!foe||inRange(p,foe)||!distance(next,foe)||
-      distance(next,foe)>=distance(p,foe)||!sharedFrontier(next,foe))){
+      distance(next,foe)>=distance(p,foe)||!openPvp(next,foe))){
     stopWalk(p)
     return true
   }

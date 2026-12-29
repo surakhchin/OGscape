@@ -1,6 +1,6 @@
 import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
-import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange,sharedFrontier,abilities} from './world.js'
+import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
 const ui=id=>document.getElementById(id)
 // A steering finger stays down while a separate finger taps the HUD.
 // Track only that tap, ignoring motion and release of the steering finger.
@@ -1537,12 +1537,15 @@ function pick(e){
   const actor=object.userData
   return object.visible&&(!(actor.role||actor.peerId)||actor.hp)
  })?.object.userData
- if(!hit||hit===hero)for(const enemy of enemies)if(enemy.hp&&nearCharacter(e,enemy))return {hit:enemy,goal:enemy}
+ if(!hit||hit===hero){
+  for(const peer of visitors.values())if(peer.hp&&nearCharacter(e,peer))return {hit:peer,goal:peer}
+  for(const enemy of enemies)if(enemy.hp&&nearCharacter(e,enemy))return {hit:enemy,goal:enemy}
+ }
  const point=ray.ray.intersectPlane(ground,new T.Vector3())
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
- if(obj?.peerId)return (safe(hero)||safe(obj)?'Protected · ':'Attack · ')+obj.name
+ if(obj?.peerId)return (pvpSafe(hero)||pvpSafe(obj)?'Protected · ':'Attack · ')+obj.name
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
  if(obj?.kind==='rest')return 'Rest at the inn · Restore HP'
@@ -1717,7 +1720,7 @@ function drawAtlas(){
   art+='<g class="land" tabindex="0" role="button" data-land="'+i+'" aria-label="Walk to '+l.name+'" transform="translate('+x+' '+y+')"><title>Walk to '+l.name+' · '+l.detail+'</title>'
   art+='<rect class="coast" x="-115" y="'+(-h/2)+'" width="230" height="'+h+'" rx="10"/>'
   art+='<rect x="-104" y="-56" width="208" height="112" rx="9" fill="#122420" opacity=".88"/>'
-  art+='<path d="'+icons[i]+'" transform="translate(0 -29) scale(.85)" fill="'+(l.sanctuary?'#a9ead0':'#f6c277')+'" fill-rule="evenodd"/>'
+  art+='<path d="'+icons[i]+'" transform="translate(0 -29) scale(.85)" fill="'+(pvpSafe(l)?'#a9ead0':'#f6c277')+'" fill-rule="evenodd"/>'
   art+='<text y="12">'+l.name+'</text><text class="legend" y="37">'+l.detail+'</text></g>'
  }
  art+='<polyline id="trail" fill="none" stroke="#fff1af" stroke-dasharray="5 5" stroke-width="4"/><g id="locator"><circle r="11" fill="#142637" stroke="#fff" stroke-width="3"/><circle r="6" fill="#59caff"/></g>'
@@ -1727,7 +1730,7 @@ function locate(){
  if(!atlas.open)return
  ui('locator').setAttribute('transform','translate('+mx(hero.x)+' '+mz(hero.z)+')')
  ui('trail').setAttribute('points',[hero,...path].map(p=>mx(p.x)+','+mz(p.z)).join(' '))
- ui('location').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':'Frontier')
+ ui('location').textContent=region(hero)+' · '+(pvpSafe(hero)?'Sanctuary':'Open PvP')
 }
 function toggleMap(){
  if(atlas.open)return atlas.close()
@@ -2139,7 +2142,7 @@ function tick(){
  const remaining=3-duel.rounds
  for(const id of ['retreat','lock'])ui(id).classList.toggle('warning',duel.locked&&remaining>0)
  ui('retreat').textContent=duel.locked?(remaining>0?'⚠ You can’t run away yet · '+remaining+' melee round'+(remaining===1?'':'s')+' left':'Free to retreat · Click ground to run'):''
- ui('place').textContent=region(hero)+' · '+(safe(hero)?'Sanctuary':'Open PvP')
+ ui('place').textContent=region(hero)+' · '+(pvpSafe(hero)?'Sanctuary':'Open PvP')
  ui('level').textContent='Lv '+duel.characterLevel
  const life=ui('life')
  life.textContent=hero.hp+' / '+duel.maxHP
@@ -2363,7 +2366,7 @@ let selectedPlayer=null
 function attackPlayer(player){
  if(arena.bout||visitors.get(player.peerId)!==player||!player.hp)return
  if(!duel.shared||!player.pvp||player.dueling)return
- if(!sharedFrontier(hero,player))return say('Choose a target in the same open PvP area.')
+ if(!openPvp(hero,player))return say('Both players must be outside Alderford.')
  if(duel.locked&&!duel.leave())return
  const opener=duel.opener
  arena.clearFocus()
@@ -2605,7 +2608,7 @@ const arena={
   path=[]
   const enemy=this.foe
   if(this.focus){
-   if(!enemy||!enemy.hp||enemy.dueling||!sharedFrontier(hero,enemy))return this.clearFocus()
+   if(!enemy||!enemy.hp||enemy.dueling||!openPvp(hero,enemy))return this.clearFocus()
    this.fire()
    if(this.command==='attack'){face(hero,enemy);return}
   }
@@ -2615,13 +2618,13 @@ const arena={
   const occupied=occupiedTiles()
   if(distance(hero,enemy)===0){
    const step=[[1,0],[-1,0],[0,1],[0,-1]].map(([x,z])=>({x:hero.x+x,z:hero.z+z}))
-    .find(t=>open(t.x,t.z)&&!safe(t)&&!occupied.has(key(t.x,t.z)))
+    .find(t=>open(t.x,t.z)&&!pvpSafe(t)&&!occupied.has(key(t.x,t.z)))
    if(step)path=[step]
    return
   }
   const steps=route(hero,enemy,duel.reach,duel.reach===1?distance:rangeDistance,occupied)
   const next=steps?.[0]
-  if(next&&!safe(next)){
+  if(next&&!pvpSafe(next)){
    const boundary=steps.findIndex(safe)
    path=this.stage==='locked'?[next]:boundary<0?steps:steps.slice(0,boundary)
   }
@@ -2700,7 +2703,7 @@ const sharedWorld={
    duel.reset()
    this.solo=enemies.map(({x,z,hp,returns,spawn})=>({x,z,hp,returns,max:spawn.hp}))
    duel.shared=this
-   say("Open PvP outside sanctuaries · Tap a player to attack. First loot pickup wins.")
+   say("Open PvP outside Alderford · Tap a player to attack. First loot pickup wins.")
   }
   const now=performance.now()
   this.due=Infinity

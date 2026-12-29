@@ -1,4 +1,4 @@
-import {abilities,shieldPower,catalog,recipes,bowModes,rangeDistance,distance,sharedFrontier} from './rules.mjs'
+import {abilities,shieldPower,catalog,recipes,bowModes,rangeDistance,distance,openPvp} from './rules.mjs'
 
 const foods={Apple:6,Pie:16}
 const supplies=['Apple','Pie','Arrows','Fire','Water','Earth']
@@ -125,7 +125,7 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
     }
     const opponent=find(old?.bout?.foe)
     const closing=opponent&&distance(p,opponent)>0&&old.bout.stage==='locked'&&p.profile&&!inRange({...p,x:old.x,z:old.z},opponent)&&
-      distance(p,opponent)<distance(old,opponent)&&distance(p,old)<=Math.min(14,Math.ceil((now-(old.movedAt??now))/200)+1)&&sharedFrontier(p,opponent)
+      distance(p,opponent)<distance(old,opponent)&&distance(p,old)<=Math.min(14,Math.ceil((now-(old.movedAt??now))/200)+1)&&openPvp(p,opponent)
     const locked=old?.bout?.stage==='locked'
     if((locked||old?.result&&old.result.revision!==input?.seen)&&old.profile&&p.profile){
       // A delayed equipment update must not put a spent arrow back.
@@ -144,7 +144,7 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
   for(const r of roster){
     if(!r.bout)continue
     const other=find(r.bout.foe)
-    if(r.bout.stage!=='locked'||!other||other.bout?.foe!==r.id||r.bout.until<=now||!sharedFrontier(r,other)||
+    if(r.bout.stage!=='locked'||!other||other.bout?.foe!==r.id||r.bout.until<=now||!openPvp(r,other)||
        rangeDistance(r,other)>24||!r.profile?.enabled||!other.profile?.enabled){
       end(r,'Combat ended')
       if(other?.bout?.foe===r.id)end(other,'Combat ended')
@@ -162,7 +162,7 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random,au
   const cmd=input.command
   if(cmd==='attack'&&p.stunned>now)return dirty
   const q=find(p.bout?.foe??input.target)
-  if(!q||q===p||!q.profile?.enabled||!q.hp||!sharedFrontier(p,q)||rangeDistance(p,q)>24)return dirty
+  if(!q||q===p||!q.profile?.enabled||!q.hp||!openPvp(p,q)||rangeDistance(p,q)>24)return dirty
   // A shot changes health and supplies without pairing the two players.
   if(cmd==='attack'&&!p.bout&&!q.bout&&input.mode!=='Melee'){
     p.ability=input.ability

@@ -685,3 +685,21 @@ test('Double Tap and Empower respect costs and cooldowns without forcing retalia
   advancePvp([a,b],b,old,profile(),2500,2500)
   assert.equal(b.hp,old.hp)
 })
+
+import {lands,pvpSafe,openPvp} from './src/rules.mjs'
+
+test('only Alderford protects players, up to its edge on the main bridge',()=>{
+  assert.deepEqual(lands.filter(pvpSafe).map(l=>l.name),['Alderford'])
+  for(const [x,z,enemyX,enemyZ,allowed] of [
+    [-1,0,0,0,false],[0,0,-1,0,false],[0,0,1,0,true],
+    [-39,-33,-38,-33,true],[13,33,14,33,true],
+    [-2,-33,2,-33,true],[-2,33,2,33,true],[25,0,26,0,true]
+  ]){
+    const p={id:'a',x,z,hp:40,max:40,level:10,kit:'Bow'}
+    const q={...p,id:'b',x:enemyX,z:enemyZ,profile:profile(),spent:{}}
+    assert.equal(openPvp(p,q),allowed)
+    advancePvp([p,q],p,null,profile({mode:'Bow',command:'attack',target:'b'}),1,1000,()=>.5)
+    assert.equal(q.hp<40,allowed)
+    assert.equal(p.spent.Arrows??0,allowed?1:0)
+  }
+})

@@ -22,7 +22,10 @@ export function island({x,z}){
  return lands[(z<=-20?0:z>=20?6:3)+(x<=-26?0:x>=0?2:1)]
 }
 export const region=p=>island(p).name
+// Town services and NPC protection keep their own sanctuary rules.
 export const safe=p=>island(p).sanctuary
+export const pvpSafe=p=>region(p)==='Alderford'
+export const openPvp=(a,b)=>!pvpSafe(a)&&!pvpSafe(b)
 export function open(x,z){
  if(blocked.has(key(x,z)))return false
  if(Math.abs(x)<=1)return crossings.some(c=>Math.abs(z-c.z)<=1)
