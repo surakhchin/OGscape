@@ -203,6 +203,7 @@ export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss
      poll()
     }
     show(msg.players,msg.volleys)
+    if(msg.pvp)world?.battle(msg.pvp)
     status('Leave · '+msg.players.length+' nearby',true)
    }
    if(waiting&&msg.seq===seq){

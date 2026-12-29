@@ -1,3 +1,4 @@
+import {advancePvp,privatePvp} from './pvp.mjs'
 import {encounter,view} from './encounters.mjs'
 import {GetItemCommand, PutItemCommand} from '@aws-sdk/client-dynamodb'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -32,6 +33,7 @@ export async function changeRoom(db, table, room, caller, move, send){
     }
     const current=move&&{...move,socket:caller,until:now+35,kit:move.kit??previous?.kit}
     if(current){
+      delete current.pvp
       delete current.hits
       delete current.follow
       delete current.claim
@@ -48,9 +50,12 @@ export async function changeRoom(db, table, room, caller, move, send){
       delete current.clip
     }
     const time=Date.now()
+    const roster=current?[...peers,current]:peers
+    const updates=advancePvp(roster,current,previous,move?.pvp,revision,time)
+    const fighting=current?.bout?.stage==='locked'
     const saved=Item?.scene?.S??'{"npcs":{},"drops":[]}'
     const scene=JSON.parse(saved)
-    const receipt=encounter(scene,current,move,revision,time)
+    const receipt=encounter(scene,current,fighting?{}:move,revision,time)
     if(current&&!current.shots&&previous?.shots?.until>time)current.shots=previous.shots
     const encoded=JSON.stringify(scene)
     // A remote fight should not produce pushes for players across the map.
@@ -67,7 +72,6 @@ export async function changeRoom(db, table, room, caller, move, send){
       }
       for(const d of old.drops)if(!scene.drops.some(item=>item.id===d.id))changedTiles.push(d)
     }
-    const roster=current?[...peers,current]:peers
     try{
       await db.send(new PutItemCommand({
         TableName:table,
@@ -91,10 +95,11 @@ export async function changeRoom(db, table, room, caller, move, send){
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
       if(!self&&!recipient.push)return
-      if(!self&&!changedTiles.some(t=>Math.hypot(t.x-recipient.x,t.z-recipient.z)<=48)&&(!changed||
+      if(!self&&!updates.has(recipient.id)&&!roster.some(p=>updates.has(p.id)&&nearby(p,recipient))&&!changedTiles.some(t=>Math.hypot(t.x-recipient.x,t.z-recipient.z)<=48)&&(!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
-        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech})=>({
+        .map(({id,x,z,heading,steps,seq,kit,hp,max,level,attack,name,speech,profile,fx,bout})=>({
+          pvp:profile?.enabled,dueling:bout?true:undefined,fx:fx?.until>time?fx:undefined,
           id,x,z,heading,steps,seq,kit,hp,max,level,
           name,speech:speech?.until>Date.now()?{text:speech.text,seq:speech.seq}:undefined,
           attack:attack?.until>Date.now()?{clip:attack.clip,seq:attack.seq}:undefined
@@ -109,7 +114,7 @@ export async function changeRoom(db, table, room, caller, move, send){
         }
       }
       try{
-        await send(recipient.socket,{action:'world',revision,players,volleys,population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
+        await send(recipient.socket,{action:'world',revision,players,volleys,pvp:privatePvp(recipient,time),population:roster.length,scene:view(scene,recipient,time),...(self?{seq:move.seq,receipt}:{})})
       }catch(error){
         if(self)throw error
         // A missed peer push is repaired by its next heartbeat.

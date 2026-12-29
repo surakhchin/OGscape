@@ -251,3 +251,118 @@ test('long shots reach both nearby observers and players near the target',async(
   assert.equal(last('friend').volleys[0].seq,2)
   assert.equal(last('friend').volleys[0].list[0].rocket,true)
 })
+
+const profile=(extra={})=>({
+  enabled:true,mode:'Melee',prayer:null,style:'Accurate',spell:'Bolt',
+  stock:{Apple:3,Pie:1,Arrows:10,Fire:10,Water:10,Earth:10},...extra
+})
+
+test('PvP challenges require consent, lock three rounds and support retreat and pursuit',async()=>{
+  const {run,join,messages,db}=setup()
+  await join('a',6)
+  await join('b',7)
+  const last=id=>messages.filter(([to])=>to===id).at(-1)[1].pvp
+  const seq={a:1,b:1}
+  const send=(id,extra={},x=id==='a'?6:7)=>run(id,'sync',{
+    seq:++seq[id],x,z:0,push:true,hp:90,max:90,level:10,pvp:profile(extra)
+  })
+  await send('a')
+  await send('b')
+  const a=last('a').id,b=last('b').id
+  await send('a',{target:b,command:'challenge'})
+  assert.equal(last('b').bout.stage,'invited')
+  await send('a',{target:b,command:'accept'})
+  assert.equal(last('a').bout.stage,'waiting')
+  await send('b',{target:a,command:'accept'})
+  assert.equal(last('a').bout.stage,'locked')
+  await send('a',{command:'retreat',rounds:99},12)
+  assert.equal(last('a').x,6)
+  assert.equal(last('a').bout.rounds,0)
+  const advance=()=>{
+    const row=db.rows.get('room:world'),players=JSON.parse(row.roster.S)
+    for(const p of players){p.bout.next=0;p.bout.reload=0}
+    row.roster.S=JSON.stringify(players)
+  }
+  advance()
+  await Promise.all([send('a'),send('b')])
+  assert.equal(last('a').bout.rounds,1)
+  assert.equal(last('b').bout.rounds,1)
+  assert.ok(last('a').hp<90)
+  advance()
+  await send('a',{command:'Apple'})
+  assert.equal(last('a').spent.Apple,1)
+  assert.equal(last('a').fx.food,'Apple')
+  advance()
+  await send('a',{mode:'Bow'})
+  assert.equal(last('a').spent.Arrows,1)
+  assert.equal(last('a').spent.Apple,1)
+  assert.equal(last('a').bout.rounds,3)
+  await send('a',{command:'retreat'})
+  assert.equal(last('b').bout.stage,'escaped')
+  await send('b',{command:'chase'})
+  assert.equal(last('b').bout.stage,'escaped')
+  advance()
+  await send('a',{},11)
+  await send('b',{command:'chase'})
+  assert.equal(last('a').bout.stage,'chasing')
+  await send('b',{},10)
+  assert.equal(last('a').bout.stage,'locked')
+  assert.equal(last('b').bout.rounds,0)
+  await run('a','$disconnect')
+  assert.equal(last('b').bout,undefined)
+})
+
+import {advancePvp,validPvp} from './src/pvp.mjs'
+test('PvP validates supplies and protects sanctuaries, resolves prayer, spells and knockout',()=>{
+  assert.equal(validPvp(profile({stock:{Apple:-10}})),false)
+  assert.equal(validPvp(profile({spell:'unknown'})),false)
+  const a={id:'a',x:-5,z:0,hp:40,max:40,level:12,kit:'Dragon storm staff'}
+  const b={...a,id:'b',x:-4,profile:profile(),spent:{}}
+  let now=10000
+  function act(input){
+    const old=structuredClone(a)
+    now+=2000
+    advancePvp([a,b],a,old,profile(input),now,now,()=>.99)
+  }
+  act({command:'challenge',target:'b'})
+  assert.equal(a.bout,undefined)
+  a.x=5;b.x=11
+  a.bout={foe:'b',stage:'locked',until:50000,next:0,rounds:0}
+  b.bout={...a.bout,foe:'a'}
+  b.profile.prayer='Magic'
+  act({mode:'Magic'})
+  const reduced=a.fx.damage
+  assert.equal(a.spent.Fire,1)
+  b.profile.prayer=null
+  act({mode:'Magic'})
+  assert.equal(reduced,Math.floor(a.fx.damage/4))
+  act({mode:'Magic',spell:'Root'})
+  assert.ok(b.bout.root>now)
+  b.hp=1
+  a.kit='Dragon bazooka'
+  act({mode:'Bow'})
+  assert.equal(a.fx.rocket,true)
+  assert.equal(a.spent.Arrows,undefined)
+  assert.equal(a.result.message,'Victory')
+  assert.equal(b.result.message,'Defeated')
+  assert.equal(b.x,-5)
+  assert.equal(b.hp,b.max)
+  assert.equal(b.bout,undefined)
+})
+
+test('shield absorbs after prayer and cannot refill on an equipment replay',()=>{
+  const player={id:'a',x:6,z:0,hp:40,max:40,level:10,kit:'Dragon shield',spent:{},
+    profile:profile(),bout:{stage:'locked',foe:'b',rounds:0,next:0,until:50000}}
+  const other={...player,id:'b',x:7,kit:'',profile:profile(),spent:{},bout:{...player.bout,foe:'a'}}
+  const tick=now=>advancePvp([player,other],player,structuredClone(player),
+    profile({guard:20,prayer:'Melee'}),now,now,()=>.99)
+  tick(1000)
+  assert.equal(other.fx.absorbed,1)
+  assert.equal(player.hp,40)
+  assert.equal(player.guard.hp,9)
+  tick(2500)
+  assert.equal(player.guard.hp,8)
+  tick(7000)
+  assert.equal(other.fx.absorbed,0)
+  assert.equal(player.hp,39)
+})
