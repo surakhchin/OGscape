@@ -28,9 +28,11 @@ export function createHandler(db, gateway, table) {
       case 'sync': {
         let data
         try { data = JSON.parse(body) } catch { return {statusCode:400} }
-        const {x,z,seq,room='world'} = data ?? {}
+        const {x,z,seq,room='world',heading,steps=''} = data ?? {}
         if (!Number.isInteger(x) || !Number.isInteger(z) || x < -76 || x > 50 ||
             z < -44 || z > 44 || !Number.isSafeInteger(seq) || seq < 1 ||
+            (heading!==undefined&&(!Number.isFinite(heading)||Math.abs(heading)>Math.PI))||
+            typeof steps!=='string'||!/^[NESW]{0,4}$/.test(steps)||
             typeof room !== 'string' || !/^(world|test-[a-f0-9-]{36})$/.test(room)) return {statusCode:400}
         // Bind each connection to one room. Old clients can still request snapshots.
         if(seq===1){
@@ -47,7 +49,7 @@ export function createHandler(db, gateway, table) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,push:data.push===true},send)
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,push:data.push===true},send)
         break
       }
       default:

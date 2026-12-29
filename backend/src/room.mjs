@@ -47,13 +47,14 @@ export async function changeRoom(db, table, room, caller, move, send){
 
     // Acknowledge the caller. Push only to observers entering, leaving or
     // watching the changed area. Never expose gateway connection IDs.
-    const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z
+    const changed=!previous||!current||previous.x!==current.x||previous.z!==current.z||
+      previous.heading!==current.heading||previous.steps!==current.steps
     await Promise.all(roster.map(async recipient=>{
       const self=recipient===current
       if(!self&&(!recipient.push||!changed||
         !(previous&&nearby(previous,recipient)||current&&nearby(current,recipient))))return
       const players=roster.filter(p=>p!==recipient&&nearby(p,recipient))
-        .map(({id,x,z})=>({id,x,z}))
+        .map(({id,x,z,heading,steps,seq})=>({id,x,z,heading,steps,seq}))
       try{
         await send(recipient.socket,{action:'world',revision,players,population:roster.length,...(self?{seq:move.seq}:{})})
       }catch(error){

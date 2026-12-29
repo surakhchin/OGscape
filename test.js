@@ -1253,19 +1253,19 @@ for(const [i,type] of ['shortsword','longsword','scimitar','two-handed sword'].e
  assert.equal(d.previewLoot(pile)[0].name,'Rune helm')
 }
 
-import {multiplayer} from './multiplayer.js'
+import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
 {
  const sockets=[],frames=[],states=[]
- const client=multiplayer({x:-5,z:0,gold:99},p=>frames.push(p),s=>states.push(s),()=>{
+ const client=multiplayer({x:-5,z:0,gold:99,heading:1.5},p=>frames.push(p),s=>states.push(s),()=>{
   const socket={readyState:1,send(data){this.data=JSON.parse(data)},close(){this.readyState=3}}
   sockets.push(socket)
   return socket
- })
+ },()=>[{x:-4,z:0},{x:-4,z:1},{x:-5,z:1},{x:-5,z:0},{x:-6,z:0}])
  assert.equal(sockets.length,0)
  client.toggle()
  const [ws]=sockets
  ws.onopen()
- assert.deepEqual(ws.data,{action:'sync',seq:1,x:-5,z:0,push:true})
+ assert.deepEqual(ws.data,{action:'sync',seq:1,x:-5,z:0,push:true,heading:1.5,steps:'ESWN'})
  const response={data:JSON.stringify({action:'world',seq:1,players:[{id:'peer',x:3,z:2}]})}
  ws.onmessage(response)
  assert.equal(frames[0][0].id,'peer')
@@ -1328,4 +1328,33 @@ import {multiplayer} from './multiplayer.js'
  }finally{
   [Date.now,globalThis.setTimeout,globalThis.clearTimeout]=original
  }
+}
+
+{
+ const pos={x:0,z:0},a={model:{position:pos}}
+ const update=(seq,x,z,steps='',heading=0)=>setPeerMotion(a,{seq,x,z,steps,heading})
+ update(1,0,0,'EESS')
+ for(let i=0;i<5;i++)advancePeer(a,100)
+ assert.deepEqual(pos,{x:2,z:.5})
+ update(2,2,0,'SS')
+ advancePeer(a,50)
+ assert.equal(pos.z,.75)
+ update(1,0,0,'EESS')
+ advancePeer(a,50)
+ assert.equal(pos.z,1)
+ update(3,2,1,'',-1.5)
+ advancePeer(a,100)
+ assert.equal(a.heading,-1.5)
+ assert.equal(advancePeer(a,1000),0)
+ update(4,6,1)
+ advancePeer(a,100)
+ assert.ok(pos.x>2&&pos.x<6)
+ advancePeer(a,500)
+ assert.equal(pos.x,6)
+ update(5,-40,1)
+ assert.equal(pos.x,-40)
+ update(6,-40,1,'EEEE')
+ advancePeer(a,2000)
+ assert.equal(pos.x,-36)
+ assert.equal(advancePeer(a,1000),0)
 }

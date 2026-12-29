@@ -1,4 +1,4 @@
-import {multiplayer} from './multiplayer.js'
+import {multiplayer,setPeerMotion,advancePeer} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
 import {blocked,key,open,route,canFight,safe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,island,buyPrices,threshold,catalog,metals,chargeRange} from './world.js'
 const ui=id=>document.getElementById(id)
@@ -2141,15 +2141,20 @@ function pose(a,now,dt){
   else a.heading=Math.atan2(ahead.x-point.x,ahead.z-point.z)
   if(progress>=1)a.dash=null
  }
- v.set(a.x,.1,a.z)
- const dist=pos.distanceTo(v)
- if(!a.dash&&dist>3)pos.copy(v)
- const travel=a.dash||dist>3?0:Math.min(dist,dt*.005)
- if(travel){
-  if(a!==hero&&!duel.locked&&now-a.start>450)a.heading=Math.atan2(a.x-pos.x,a.z-pos.z)
-  pos.lerp(v,travel/dist)
-  a.stride+=travel*Math.PI
+ let travel=0
+ if(a.waypoints){
+  travel=advancePeer(a,dt)
+ }else{
+  v.set(a.x,.1,a.z)
+  const dist=pos.distanceTo(v)
+  if(!a.dash&&dist>3)pos.copy(v)
+  travel=a.dash||dist>3?0:Math.min(dist,dt*.005)
+  if(travel){
+   if(a!==hero&&!duel.locked&&now-a.start>450)a.heading=Math.atan2(a.x-pos.x,a.z-pos.z)
+   pos.lerp(v,travel/dist)
+  }
  }
+ a.stride+=travel*Math.PI
  const turn=a.heading-a.model.rotation.y
  a.model.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt/55))
  if(a.dash)a.stride+=dt*.029
@@ -2238,7 +2243,8 @@ function showVisitors(players){
   a.splat.remove()
   visitors.delete(id)
  }
- for(const {id,x,z} of players){
+ for(const player of players){
+  const {id,x,z}=player
   let a=visitors.get(id)
   if(!a){
    a=actor(x,0x199e88,false)
@@ -2250,14 +2256,14 @@ function showVisitors(players){
    document.body.append(a.label)
    visitors.set(id,a)
   }
-  Object.assign(a,{x,z})
+  setPeerMotion(a,player)
  }
 }
 const onlineButton=ui('online')
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
-})
+},undefined,()=>path)
 onlineButton.onclick=()=>network.toggle()
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

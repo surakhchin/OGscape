@@ -56,7 +56,7 @@ test('idle observer receives nearby joins, movement, range exits and disconnects
   await join('b',1)
   const view=()=>messages.filter(([id])=>id==='a').map(([,msg])=>msg)
   const [peer]=view().at(-1).players
-  assert.deepEqual(Object.keys(peer),['id','x','z'])
+  assert.deepEqual(Object.keys(peer),['id','x','z','steps','seq'])
   assert.notEqual(peer.id,'b')
   assert.equal(view().length,2)
   await join('far',40)
@@ -66,7 +66,7 @@ test('idle observer receives nearby joins, movement, range exits and disconnects
   assert.equal(view().length,2)
   await move(3,3)
   await move(2,2)
-  assert.deepEqual(view().at(-1).players,[{...peer,x:3}])
+  assert.deepEqual(view().at(-1).players,[{...peer,x:3,seq:3}])
   await move(4,26)
   assert.deepEqual(view().at(-1).players,[])
   await move(5,2)
@@ -97,4 +97,22 @@ test('invalid coordinates, forged identities and room changes cannot create peer
   await join('a',0)
   assert.equal((await run('a','sync',{x:1,z:0,seq:1,room:'test-'+crypto.randomUUID()})).statusCode,409)
   assert.equal(db.rows.size,2)
+})
+
+test('turns and canceled paths reach idle peers, malformed motion is rejected',async()=>{
+  const {messages,run,join}=setup()
+  await join('a',0)
+  await join('b',1)
+  const send=(seq,heading,steps)=>run('b','sync',{seq,x:1,z:0,heading,steps,push:true})
+  const view=()=>messages.filter(([id])=>id==='a').at(-1)[1].players[0]
+  await send(2,1,'EESS')
+  assert.equal(view().steps,'EESS')
+  await send(3,1,'')
+  assert.equal(view().steps,'')
+  await send(4,-2,'')
+  assert.equal(view().heading,-2)
+  for(const args of [[4,''],[0,'EEEEE'],[0,'X'],[0,{}]]){
+    assert.equal((await send(5,...args)).statusCode,400)
+  }
+  assert.equal(view().seq,4)
 })
