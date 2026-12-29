@@ -7,7 +7,7 @@ export function validPvp(p){
   if(p===undefined)return true
   return !!p&&typeof p.enabled==='boolean'&&['Melee','Bow','Magic'].includes(p.mode)&&
     ['Melee','Magic','Range',null].includes(p.prayer)&&
-    (p.ability===undefined||Object.hasOwn(abilities,p.ability))&&
+    (p.ability==null||typeof p.ability==='string'&&Object.hasOwn(abilities,p.ability))&&
     (p.guard===undefined||Number.isSafeInteger(p.guard)&&p.guard>0)&&
     (p.command===undefined||commands.includes(p.command))&&
     (p.target===undefined||typeof p.target==='string'&&p.target.length<=36)&&

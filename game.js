@@ -2488,7 +2488,7 @@ const arena={
   const profile=this.profile()
   this.sent=JSON.stringify(profile)
   const command=this.command
-  const ability=command==='attack'?this.ability:undefined
+  const ability=command==='attack'?this.ability??undefined:undefined
   if(ability)this.ability=undefined
   this.command=undefined
   return {...profile,command,ability,target:this.bout?.foe??this.focus,seen:this.seen}

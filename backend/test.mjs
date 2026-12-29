@@ -271,7 +271,8 @@ test('Open attacks lock three rounds and support retreat and pursuit',async()=>{
   })
   await send('a')
   await send('b')
-  await send('a',{target:last('b').id,command:'attack'})
+  // A normal click from an older tab sends the empty opener as JSON null.
+  await send('a',{target:last('b').id,command:'attack',ability:null})
   assert.equal(last('b').bout.stage,'locked')
   assert.ok(last('b').hp<90)
   assert.equal(last('a').bout.stage,'locked')
@@ -316,6 +317,8 @@ import {advancePvp,validPvp} from './src/pvp.mjs'
 test('PvP validates supplies and protects sanctuaries, resolves prayer, spells and knockout',()=>{
   assert.equal(validPvp(profile({stock:{Apple:-10}})),false)
   assert.equal(validPvp(profile({spell:'unknown'})),false)
+  assert.equal(validPvp(profile({ability:'unknown'})),false)
+  assert.equal(validPvp(profile({ability:['Bow']})),false)
   const a={id:'a',x:-5,z:0,hp:40,max:40,level:12,kit:'Dragon storm staff'}
   const b={...a,id:'b',x:-4,profile:profile(),spent:{}}
   let now=10000
