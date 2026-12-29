@@ -39,9 +39,9 @@ test('failed writes do not accept a connection', async () => {
 
 import {testDb} from './test-db.mjs'
 
-function setup(){
+function setup(wake){
   const db=testDb(), messages=[]
-  const handler=createHandler(db,{send:({input})=>messages.push([input.ConnectionId,JSON.parse(input.Data)])},'players')
+  const handler=createHandler(db,{send:({input})=>messages.push([input.ConnectionId,JSON.parse(input.Data)])},'players',wake)
   const run=(connectionId,routeKey,body)=>handler({requestContext:{connectionId,routeKey},body:JSON.stringify(body)})
   const join=async(id,x,room='world')=>{
     await run(id,'$connect')
@@ -392,4 +392,95 @@ test('a defender can run to safety before melee contact',()=>{
   advancePvp([p,q],q,old,profile({mode:'Bow'}),2,2000)
   assert.equal(p.bout,undefined)
   assert.equal(q.hp,40)
+})
+
+import {runSimulation} from './src/worker.mjs'
+import {changeRoom} from './src/room.mjs'
+import {schedule,tickAt} from './src/simulation.mjs'
+
+test('idle rooms stay asleep, NPC respawns without input and the worker releases its lease',async()=>{
+  const events=[],frames=[]
+  const {db,join,run}=setup(event=>events.push(event))
+  await join('a',4)
+  assert.equal(events.length,0)
+  await run('a','sync',{x:4,z:0,seq:2,push:true,hits:[{id:0,life:0,kind:'Melee',damage:20}]})
+  assert.equal(events.length,1)
+  const row=()=>db.rows.get('room:world')
+  let time=Number(row().serverTime.N)
+  const context={awsRequestId:'worker',getRemainingTimeInMillis:()=>900000}
+  await runSimulation(events[0],context,db,'players',(_,frame)=>frames.push(frame),()=>time,async ms=>{
+    assert.ok(ms>0&&ms<=4000)
+    time+=ms
+  })
+  assert.equal(row().lease,undefined)
+  assert.equal(frames[0].scene.npcs[0].life,1)
+  assert.equal(frames[0].scene.npcs[0].hp,20)
+  assert.equal(frames[0].seq,undefined)
+  assert.equal(frames[0].tick,tickAt(frames[0].serverTime))
+  assert.equal(JSON.parse(row().roster.S).length,0)
+})
+
+test('competing workers and duplicate inputs cannot double advance a locked round',async()=>{
+  const events=[],frames=[]
+  const {db,join,run,messages}=setup(e=>events.push(e))
+  await join('a',6)
+  await join('b',7)
+  const sync=(id,seq,extra)=>run(id,'sync',{seq,x:id==='a'?6:7,z:0,push:true,
+    hp:90,max:90,level:10,pvp:profile(extra)})
+  await sync('b',2)
+  const target=messages.at(-1)[1].pvp.id
+  await sync('a',2,{command:'attack',target})
+  assert.equal(events.length,1)
+  const row=()=>db.rows.get('room:world')
+  const roster=()=>JSON.parse(row().roster.S)
+  const time=roster()[0].bout.next+200
+  const step=owner=>changeRoom(db,'players','world',null,null,(_,frame)=>frames.push(frame),
+    {clock:()=>time,worker:{owner,ticket:events[0].ticket}})
+  const waits=await Promise.all([step('one'),step('two')])
+  assert.equal(waits.filter(Boolean).length,1)
+  assert.equal(frames.length,2)
+  assert.ok(frames.every(f=>f.pvp.bout.rounds===2&&f.seq===undefined))
+  await sync('a',2,{command:'attack',target})
+  assert.ok(roster().every(p=>p.bout.rounds===2))
+  await run('b','$disconnect')
+  assert.equal(row().lease,undefined)
+  assert.equal(await step('one'),undefined)
+  assert.equal(await step('two'),undefined)
+})
+
+test('a missed wake or timed handoff replaces the ticket and fences old invocations',async()=>{
+  const events=[]
+  const {db,join,run}=setup(e=>events.push(e))
+  await join('a',4)
+  await run('a','sync',{x:4,z:0,seq:2,push:true,hits:[{id:0,life:0,kind:'Melee',damage:20}]})
+  const row=()=>db.rows.get('room:world')
+  const lease=JSON.parse(row().lease.S)
+  const clock=()=>lease.until+1
+  await changeRoom(db,'players','world','a',{seq:3,x:4,z:0},()=>{},{clock,wake:e=>events.push(e)})
+  assert.equal(events.length,2)
+  assert.notEqual(events[0].ticket,events[1].ticket)
+  const rev=row().revision.N
+  await changeRoom(db,'players','world',null,null,assert.fail,{clock,worker:{...events[0],owner:'late'}})
+  assert.equal(row().revision.N,rev)
+  const renewed={...lease,until:lease.rotate+5000}
+  assert.equal(schedule(renewed,null,lease.rotate,lease.rotate+1,()=> 'replacement').ticket,'replacement')
+})
+
+test('last disconnect cancels pending work and private test rooms never launch workers',async()=>{
+  const events=[]
+  const {db,run,join}=setup(e=>events.push(e))
+  const hit={x:4,z:0,seq:2,hits:[{id:0,life:0,kind:'Melee',damage:20}]}
+  const room='test-'+crypto.randomUUID()
+  await join('test',4,room)
+  await run('test','sync',{...hit,room})
+  assert.equal(events.length,0)
+  await join('a',4)
+  await run('a','sync',hit)
+  assert.equal(events.length,1)
+  await run('a','$disconnect')
+  const row=db.rows.get('room:world')
+  assert.equal(row.lease,undefined)
+  await runSimulation(events[0],{awsRequestId:'late',getRemainingTimeInMillis:()=>50000},
+    db,'players',assert.fail,Date.now,assert.fail)
+  assert.equal(db.rows.get('room:world'),row)
 })

@@ -1,3 +1,4 @@
+import {LambdaClient,InvokeCommand} from '@aws-sdk/client-lambda'
 import {validPvp} from './pvp.mjs'
 import {validEncounter} from './encounters.mjs'
 import {changeRoom} from './room.mjs'
@@ -5,7 +6,7 @@ import {randomUUID} from 'node:crypto'
 import { DynamoDBClient, PutItemCommand, DeleteItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb'
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi'
 
-export function createHandler(db, gateway, table) {
+export function createHandler(db, gateway, table, wake) {
   return async ({requestContext: {routeKey, connectionId}, body}) => {
     const key = {connectionId: {S: connectionId}}
     const send=(ConnectionId,message)=>gateway.send(new PostToConnectionCommand({
@@ -60,7 +61,7 @@ export function createHandler(db, gateway, table) {
             throw error
           }
         }
-        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,name,chat,hits:data.hits,follow:data.follow,claim:data.claim,pvp:data.pvp,push:data.push===true},send)
+        await changeRoom(db,table,room,connectionId,{x,z,seq,heading,steps,kit,clip,hp,max,level,name,chat,hits:data.hits,follow:data.follow,claim:data.claim,pvp:data.pvp,push:data.push===true},send,{wake:room==='world'?wake:undefined})
         break
       }
       default:
@@ -70,10 +71,15 @@ export function createHandler(db, gateway, table) {
   }
 }
 
+const lambda=new LambdaClient({maxAttempts:1})
 const handle = createHandler(
   new DynamoDBClient({}),
   new ApiGatewayManagementApiClient({endpoint: process.env.CALLBACK}),
-  process.env.TABLE
+  process.env.TABLE,
+  process.env.SIMULATION?event=>lambda.send(new InvokeCommand({
+    FunctionName:process.env.SIMULATION,InvocationType:'Event',
+    Payload:Buffer.from(JSON.stringify(event))
+  }),{abortSignal:AbortSignal.timeout(2000)}):undefined
 )
 
 export async function handler(event,context){

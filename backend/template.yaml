@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: OGscape WebSocket connectivity and temporary player records
+Description: OGscape WebSocket input and on-demand room simulation
 Resources:
   Players:
     Type: AWS::DynamoDB::Table
@@ -23,9 +23,38 @@ Resources:
       LogGroupName: /aws/lambda/ogscape-socket
       RetentionInDays: 7
 
+  SimulationLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/ogscape-simulation
+      RetentionInDays: 7
+
+  Simulation:
+    Type: AWS::Serverless::Function
+    DependsOn: SimulationLogs
+    Properties:
+      FunctionName: ogscape-simulation
+      Runtime: nodejs22.x
+      Handler: worker.handler
+      CodeUri: src/
+      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/OGscapeLambdaExecutionRole
+      Timeout: 900
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE: !Ref Players
+          CALLBACK: !Sub https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod
+
+  WakeSimulation:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Simulation
+      Action: lambda:InvokeFunction
+      Principal: !Sub arn:aws:iam::${AWS::AccountId}:role/OGscapeLambdaExecutionRole
+
   Socket:
     Type: AWS::Serverless::Function
-    DependsOn: Logs
+    DependsOn: [Logs, WakeSimulation]
     Properties:
       FunctionName: ogscape-socket
       Runtime: nodejs22.x
@@ -36,6 +65,7 @@ Resources:
       MemorySize: 256
       Environment:
         Variables:
+          SIMULATION: !Ref Simulation
           TABLE: !Ref Players
           CALLBACK: !Sub https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod
 

@@ -64,6 +64,8 @@ async function join(){
       throw Error('Expected world snapshot for client '+sockets.indexOf(ws)+
         ' seq '+seq+', got '+JSON.stringify({action,received,message,requestId,statusCode}).slice(0,500))
     }
+    if(!Number.isSafeInteger(msg.serverTime)||!Number.isSafeInteger(msg.tick)||
+       msg.tick!==Math.floor(msg.serverTime/200))throw Error('Missing or inconsistent simulation clock')
     return extra?msg:msg.players
   }
 }

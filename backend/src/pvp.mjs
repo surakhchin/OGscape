@@ -78,9 +78,9 @@ function turn(p,q,now,random){
   return {kind,damage:damage-absorbed,absorbed,rocket,style:bow?style:undefined}
 }
 
-// Both sides advance in a single conditional room write. Only participants
-// drive the clock. No background loop, client damage or client round count.
-export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
+// Both input and timer invocations use the same conditional room write.
+// A committed round advances both deadlines together.
+export function advancePvp(roster,p,old,input,revision,now,random=Math.random,automatic=false){
   const find=id=>roster.find(r=>r.id===id)
   const dirty=new Set()
   const mark=r=>dirty.add(r.id)
@@ -132,6 +132,14 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
       if(other?.bout?.foe===r.id)end(other,'Combat ended')
     }
   }
+  if(automatic){
+    for(const actor of roster){
+      if(actor.bout?.stage!=='locked')continue
+      const opponent=find(actor.bout.foe)
+      if(opponent?.bout?.foe===actor.id)resolveRound(actor,opponent,revision,now,random,mark,end)
+    }
+    return dirty
+  }
   if(!p||!input?.enabled||!p.hp)return dirty
   const cmd=input.command
   const q=find(p.bout?.foe??input.target)
@@ -165,7 +173,12 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
     return dirty
   }
   if(cmd&&Object.hasOwn(foods,cmd))p.bout.food=cmd
-  if(now<p.bout.next)return dirty
+  resolveRound(p,q,revision,now,random,mark,end)
+  return dirty
+}
+
+function resolveRound(p,q,revision,now,random,mark,end){
+  if(now<p.bout.next)return
   const a=turn(p,q,now,random),b=turn(q,p,now,random)
   for(const [actor,enemy,event] of [[p,q,a],[q,p,b]]){
     actor.bout.rounds++
@@ -183,7 +196,6 @@ export function advancePvp(roster,p,old,input,revision,now,random=Math.random){
       if(!actor.hp)Object.assign(actor,{x:-5,z:0,steps:'',hp:actor.max})
     }
   }
-  return dirty
 }
 
 export function privatePvp(p,now){
