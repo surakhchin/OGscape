@@ -296,6 +296,7 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 #crossing .answers{position:static;display:flex;gap:8px;padding:0;margin-top:12px;background:none;border:0;box-shadow:none;pointer-events:auto;width:auto;transform:none}
 #crossing button{flex:1;min-height:40px}
 #crossing button[type=submit]{background:#e5c17a;color:#142523}
+#reconnecting:not([hidden]){position:fixed;inset:0;z-index:10001;display:grid;place-items:center;background:#08191c88;color:#ffebba;font:bold 18px Georgia;touch-action:none}
 #worldFade{position:fixed;inset:0;z-index:10000;background:#030809;opacity:0;pointer-events:none;transition:opacity .26s}
 #worldFade.active{opacity:.94;pointer-events:auto}
 </style>
@@ -315,6 +316,7 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
   <button id="resetCharacter">Reset character</button>
  </div>
 </div>
+<div id="reconnecting" hidden role="status">Reconnecting to Alderford…</div>
 <div id="worldFade"></div>
 <dialog id="crossing" aria-labelledby="crossQuestion">
  <form id="crossForm">
@@ -1865,7 +1867,7 @@ const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
- if(ui('crossing').open||ui('resetDialog').open)return
+ if(!ui('reconnecting').hidden||ui('crossing').open||ui('resetDialog').open)return
  if(e.key==='Escape'){showSettings(false);if(!arena.active)selectPlayer(null)}
  if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
@@ -3891,6 +3893,7 @@ duel.onCharge=(steps,duration,target)=>{
  chargeDash(hero,steps,duration,target)
 }
 function tick(){
+ if(sharedWorld.recovering)return
  if(guestActive&&hero.fallAt!=null){
   stop()
   ui('life').textContent='0 / '+duel.maxHP
@@ -4534,6 +4537,21 @@ const arena={
 const sharedPiles=new Map()
 const linkKey=saveKey+'.lastOnline'
 const sharedWorld={
+ connectionLost(lost){
+  this.recovering=lost
+  ui('reconnecting').hidden=!lost
+  keys.clear()
+  resetTouch()
+  stop()
+  this.predicting=false
+  this.hits=[]
+  this.charge=this.claim=this.swing=undefined
+  this.rest=false
+  arena.clearFocus()
+  arena.command=arena.ability=arena.escapeTo=undefined
+  hero.waypoints=[]
+  delete hero.routePlan
+ },
  useSolo(){
   if(!saving||localStorage.getItem(saveKey)!==lastSave)return false
   const synced=localStorage.getItem(linkKey)

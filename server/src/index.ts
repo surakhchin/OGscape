@@ -28,4 +28,4 @@ const server = new Server({
 })
 server.define('alderford', Alderford)
 await server.listen(port, host)
-console.log('OGscape 7F.5 at http://' + host + ':' + port)
+console.log('OGscape 7F.6 at http://' + host + ':' + port)

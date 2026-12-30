@@ -296,6 +296,7 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 #crossing .answers{position:static;display:flex;gap:8px;padding:0;margin-top:12px;background:none;border:0;box-shadow:none;pointer-events:auto;width:auto;transform:none}
 #crossing button{flex:1;min-height:40px}
 #crossing button[type=submit]{background:#e5c17a;color:#142523}
+#reconnecting:not([hidden]){position:fixed;inset:0;z-index:10001;display:grid;place-items:center;background:#08191c88;color:#ffebba;font:bold 18px Georgia;touch-action:none}
 #worldFade{position:fixed;inset:0;z-index:10000;background:#030809;opacity:0;pointer-events:none;transition:opacity .26s}
 #worldFade.active{opacity:.94;pointer-events:auto}
 </style>
@@ -315,6 +316,7 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
   <button id="resetCharacter">Reset character</button>
  </div>
 </div>
+<div id="reconnecting" hidden role="status">Reconnecting to Alderford…</div>
 <div id="worldFade"></div>
 <dialog id="crossing" aria-labelledby="crossQuestion">
  <form id="crossForm">

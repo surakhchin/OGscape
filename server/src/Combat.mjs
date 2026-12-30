@@ -53,11 +53,15 @@ export class Combat {
   configure(a,input,look){
     if(!input||!validPvp(input)||!look||typeof look.kit!=='string'||look.kit.length>240)return false
     const {p,d}=a
-    const parts=look.kit.split('|')
+    const saved=this.room.guests.get(a.id)?.character.loadout
+    if(!saved)return false
+    const parts=look.kit?look.kit.split('|'):[]
+    if(parts.some(item=>!saved.count(item)))return false
     const slots=parts.map(n=>Object.hasOwn(catalog,n)?catalog[n].slot:n)
     if(new Set(slots).size!==slots.length||slots.some(s=>!weapons.includes(s)&&s!=='Shield'&&!Object.hasOwn(d.armor,s)))return false
     const weapon=slots.find(s=>weapons.includes(s))
     if((input.mode==='Magic'&&weapon!=='Staff')||(input.mode==='Bow')!==(weapon==='Bow'))return false
+    if(slots.includes('Shield')&&(weapon==='Bow'||parts.some(n=>Object.hasOwn(catalog,n)&&catalog[n].two)))return false
     d.weapon=weapon
     d.staffMelee=weapon==='Staff'&&input.mode==='Melee'
     d.fitted={}
@@ -65,14 +69,20 @@ export class Combat {
     d.shield=slots.includes('Shield')&&!d.twoHands
     for(const s in d.armor)d.armor[s]=slots.includes(s)
     if(['Controlled','Accurate','Aggressive','Defensive'].includes(look.style))d.style=look.style
-    d.restoreSkills(look.xp)
+    d.restoreSkills(saved.xp)
     p.kit=look.kit
     p.level=d.characterLevel
     p.hp=Math.min(d.maxHP,p.hp+Math.max(0,d.maxHP-p.max))
     p.max=d.maxHP
     Object.assign(d,{bowMode:input.style,prayer:input.prayer,spell:input.spell})
     // Only refresh local inventory after the client has applied all previous debits.
-    if(!a.stock||input.seen===a.ack)a.stock={...input.stock}
+    if(!a.stock||input.seen===a.ack){
+      a.stock={}
+      for(const item of ['Apple','Pie',...Object.keys(saved.stock)]){
+        const amount=input.stock[item]
+        a.stock[item]=Number.isSafeInteger(amount)&&amount>=0?Math.min(amount,saved.count(item)):0
+      }
+    }
     if(input.guard&&input.guard!==a.token&&d.shield&&this.now>=a.shieldAt){
       a.token=input.guard
       a.guard=shieldPower(catalog[d.fitted.Shield])
@@ -246,7 +256,7 @@ export class Combat {
   }
   retaliate(n){
     const a=this.fighters.get(n.owner)
-    if(!a||!a.stock||!n.hp||!sharedFrontier(n,a.p)||n.attackAt>this.now)return
+    if(!a?.p.hp||!a.stock||!n.hp||!sharedFrontier(n,a.p)||n.attackAt>this.now)return
     const [name,role]=spawns[n.id]
     const melee=distance(a.p,n)===1
     const kind=melee?'Melee':name==='Pike'?'Bow':({dragon:'Ember',mage:'Frost',wraith:'Weaken'})[role]

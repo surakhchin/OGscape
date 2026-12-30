@@ -1,5 +1,5 @@
 import type { Combat } from './Combat.mjs'
-import { encounter, validEncounter, view } from '../../backend/src/encounters.mjs'
+import { encounter, view } from '../../backend/src/encounters.mjs'
 import { canFight, chargeRange, distance, island, key, rangeDistance, route, safe, sharedFrontier, spawns } from '../../backend/src/rules.mjs'
 import { scenery } from '../../backend/src/terrain.mjs'
 
@@ -7,7 +7,7 @@ type Tile = {x:number,z:number}
 type Npc = Tile & {id:number, life:number, hp:number, owner?:string, lease?:number,
   revive?:number, weak?:number, walk?:number, root?:number, flee?:number, swing?:unknown}
 type Hit = {id:number,life:number,kind:string,special?:string,damage:number,style?:string,rocket?:boolean}
-export type Action = {life:number,pvp:unknown,look:unknown,rest?:boolean,hits?:Hit[],claim?:number,charge?:number,level?:number,
+export type Action = {seq?:number,life:number,pvp:unknown,look:unknown,rest?:boolean,hits?:Hit[],claim?:number,charge?:number,level?:number,
   follow?:Tile & {id:number,life:number,swing?:string,flee?:boolean,stunned?:boolean}}
 type Actor = Tile & {preview:string, nextStep:number}
 type Scene = {npcs:Record<number,Npc>,drops:(Tile & {id:number,expires:number})[]}
@@ -47,7 +47,6 @@ export class Encounters {
   }
 
   act(id:string,p:Actor,input:Action,now:number) {
-    if (!input || typeof input!=='object' || !validEncounter(input) || input.charge!==undefined && !Number.isInteger(input.charge)) return
     const {claim,follow,charge} = input
     const a=this.combat.fighters.get(id)
     if(!a?.stock)return

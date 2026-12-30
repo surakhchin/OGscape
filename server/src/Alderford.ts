@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { validEncounter } from '../../backend/src/encounters.mjs'
 import { Guest } from './Guests.mjs'
 import { Combat } from './Combat.mjs'
 import { Room, type Client } from '@colyseus/core'
@@ -56,13 +57,15 @@ const spawns = [-5, -3, -7, -9]
 
 export class Alderford extends Room<{ state: World }> {
   private guests=new Map<string,Guest>()
-  private save(client:Client){
+  private async save(client:Client){
     const p=this.state.players.get(client.sessionId)
     const guest=this.guests.get(client.sessionId)
     if(!p||!guest)return
     try{
-      guest.save(p)
-      client.send('saved',{revision:guest.revision,accepted:guest.accepted,x:p.x,z:p.z,hp:p.hp})
+      const {x,z,hp}=p
+      const accepted=guest.accepted
+      const revision=await guest.checkpoint(p)
+      if(revision!==undefined&&this.clients.includes(client))client.send('saved',{revision,accepted,x,z,hp})
     }catch{
       console.error('Guest checkpoint failed')
       client.send('saveError','Guest save failed')
@@ -70,7 +73,11 @@ export class Alderford extends Room<{ state: World }> {
   }
   private combat = new Combat(this)
   private encounters = new Encounters(this.combat)
-  publish() {
+  private sceneDirty=false
+  publish(){this.sceneDirty=true}
+  private flushScene(){
+    if(!this.sceneDirty)return
+    this.sceneDirty=false
     for (const c of this.clients) {
       const p = this.state.players.get(c.sessionId)
       if (p) c.send('scene',this.encounters.snapshot(c.sessionId,p,this.state.tick*step))
@@ -82,6 +89,7 @@ export class Alderford extends Room<{ state: World }> {
     const tick = ++this.state.tick
     this.combat.tick()
     let changed = this.encounters.advance(tick*step,this.state.players)
+    let obstacles:Set<string>|undefined
     this.state.players.forEach((p,id) => {
       if(this.combat.frozen(id)){ this.combat.stop(this.combat.fighters.get(id)); return }
       const move = this.pending.get(id)
@@ -90,14 +98,14 @@ export class Alderford extends Room<{ state: World }> {
         // Keep the step deadline when turning. Repeated clicks cannot
         // accelerate a walk or keep postponing the next tile.
         if (!p.preview) p.nextStep = tick + ticksPerTile
-        p.preview = directions(p, move.goal, this.encounters.obstacles())
+        p.preview = directions(p, move.goal, obstacles??=this.encounters.obstacles())
         p.ack = move.seq
       }
       if (!p.preview || tick < p.nextStep) return
       const dir = p.preview[0]
       const dx = dir === 'E' ? 1 : dir === 'W' ? -1 : 0
       const dz = dir === 'S' ? 1 : dir === 'N' ? -1 : 0
-      if (this.encounters.obstacles().has(key(p.x+dx,p.z+dz))) {
+      if ((obstacles??=this.encounters.obstacles()).has(key(p.x+dx,p.z+dz))) {
         p.preview=''
         return
       }
@@ -112,13 +120,23 @@ export class Alderford extends Room<{ state: World }> {
   }
 
   onCreate() {
+    this.maxMessagesPerSecond=100
     this.maxClients = spawns.length
     this.setState(new World())
     this.setPatchRate(step)
+    this.onMessage('resume',client=>{
+      const id=client.sessionId
+      if(!this.recovering.delete(id))return
+      const p=this.state.players.get(id)
+      if(!p)return
+      this.combat.send(this.combat.fighters.get(id))
+      client.send('resumed',{scene:this.encounters.snapshot(id,p,this.state.tick*step),
+        accepted:this.guests.get(id)!.accepted})
+    })
     this.onMessage('walk', (client, move:Move) => {
       const id = client.sessionId
       const player = this.state.players.get(id)
-      if (!player?.hp || !move || move.life!==player.life || !Number.isSafeInteger(move.seq) || move.seq > 0xffffffff ||
+      if (this.recovering.has(id)||!player?.hp || !move || move.life!==player.life || !Number.isSafeInteger(move.seq) || move.seq > 0xffffffff ||
           move.seq <= (this.pending.get(id)?.seq ?? player.ack)) return
       const goal = move.goal
       if (goal !== null && (!goal || !Number.isInteger(goal.x) || !Number.isInteger(goal.z) ||
@@ -131,11 +149,12 @@ export class Alderford extends Room<{ state: World }> {
       try{
         const guest=new Guest(data?.token,data?.seed,data?.useSolo===true)
         guest.rename(data?.name)
+        guest.resumable=data?.resume===true
         this.guests.set(id,guest)
         const p=this.spawn(client,guest)
         const loaded=guest.spawn ? guest.revision : null
         guest.save(p)
-        client.send('character',{progress:guest.character.progress,hp:p.hp,bootId,loaded,revision:guest.revision})
+        client.send('character',{progress:guest.character.progress,hp:p.hp,resumable:guest.resumable,bootId,loaded,revision:guest.revision})
         client.send('scene',this.encounters.snapshot(id,p,this.state.tick*step))
       }catch(error){
         const reason=error instanceof Error?error.message:''
@@ -160,8 +179,10 @@ export class Alderford extends Room<{ state: World }> {
     this.onMessage('act', (client,action:Action) => {
       const id=client.sessionId
       const p=this.state.players.get(id)
-      if (!p?.hp || action?.life!==p.life) return
-      if(!action?.pvp||!this.combat.input(id,action.pvp,action.look,action.rest))return
+      if(!p?.hp||this.recovering.has(id)||action?.life!==p.life)return
+      if(!this.guests.get(id)?.acceptAction(action.seq,this.state.tick))return
+      if(!validEncounter(action)||action.charge!==undefined&&!Number.isInteger(action.charge))return
+      if(!action?.pvp||!this.combat.input(id,action.pvp,action.look,action.rest===true))return
       if(!action.claim&&!action.follow&&!action.hits?.length)return
       const result=this.encounters.act(id,p,action,this.state.tick*step)
       if (!result) return
@@ -169,15 +190,17 @@ export class Alderford extends Room<{ state: World }> {
       if (result.strikes.length) {
         this.broadcast('strikes',{id,x:p.x,z:p.z,list:result.strikes})
       }
+      this.guests.get(id)?.award(result.receipt.hits??[])
       client.send('receipt',result.receipt)
     })
     let elapsed = 0
     this.setSimulationInterval(delta => {
-      elapsed += delta
+      elapsed += Math.min(delta,step*5)
       while (elapsed >= step) {
         elapsed -= step
         this.advance()
       }
+      this.flushScene()
     }, step)
   }
 
@@ -204,12 +227,23 @@ export class Alderford extends Room<{ state: World }> {
     return player
   }
 
+  private recovering=new Set<string>()
+  onDrop(client:Client,code?:number){
+    const id=client.sessionId
+    if(!this.guests.get(id)?.resumable||![1001,1005,1006,4010].includes(code??0))return
+    // Keep the fighter in combat while the seat is reserved.
+    this.recovering.add(id)
+    this.combat.stop(this.combat.fighters.get(id))
+    this.allowReconnection(client,20)
+  }
+
   onBeforeShutdown(){
     // Flush the latest received state before Colyseus disconnects sockets.
     for(const [id,guest] of this.guests){
       const p=this.state.players.get(id)
       try{if(p)guest.save(p)}
       catch{console.error('Guest checkpoint failed during shutdown')}
+      finally{guest.close()}
     }
     super.onBeforeShutdown()
   }
@@ -220,6 +254,7 @@ export class Alderford extends Room<{ state: World }> {
     try{if(p)guest?.save(p)}
     catch{console.error('Could not save guest on leave')}
     finally{guest?.close()}
+    this.recovering.delete(client.sessionId)
     this.guests.delete(client.sessionId)
     this.combat.leave(client.sessionId)
     this.encounters.leave(client.sessionId)

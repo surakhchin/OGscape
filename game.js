@@ -88,7 +88,7 @@ const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
- if(ui('crossing').open||ui('resetDialog').open)return
+ if(!ui('reconnecting').hidden||ui('crossing').open||ui('resetDialog').open)return
  if(e.key==='Escape'){showSettings(false);if(!arena.active)selectPlayer(null)}
  if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
@@ -2114,6 +2114,7 @@ duel.onCharge=(steps,duration,target)=>{
  chargeDash(hero,steps,duration,target)
 }
 function tick(){
+ if(sharedWorld.recovering)return
  if(guestActive&&hero.fallAt!=null){
   stop()
   ui('life').textContent='0 / '+duel.maxHP
@@ -2757,6 +2758,21 @@ const arena={
 const sharedPiles=new Map()
 const linkKey=saveKey+'.lastOnline'
 const sharedWorld={
+ connectionLost(lost){
+  this.recovering=lost
+  ui('reconnecting').hidden=!lost
+  keys.clear()
+  resetTouch()
+  stop()
+  this.predicting=false
+  this.hits=[]
+  this.charge=this.claim=this.swing=undefined
+  this.rest=false
+  arena.clearFocus()
+  arena.command=arena.ability=arena.escapeTo=undefined
+  hero.waypoints=[]
+  delete hero.routePlan
+ },
  useSolo(){
   if(!saving||localStorage.getItem(saveKey)!==lastSave)return false
   const synced=localStorage.getItem(linkKey)

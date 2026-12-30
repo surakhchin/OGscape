@@ -22,6 +22,7 @@ type Movement = {
   effect(event:unknown):void
   leave():void
   releaseMovement():void
+  connectionLost(lost:boolean):void
   apply(scene:unknown,ack:boolean):void
   settle(receipt:unknown):void
   strikes(event:unknown):void
@@ -47,8 +48,9 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
   let saveError=''
   let submitted=0
   let timeout:number|undefined
+  let recovering=false
   function save(){
-    if(!room||lastProgress===undefined)return
+    if(recovering||!room||lastProgress===undefined)return
     const raw=world.progress()
     if(raw!==lastProgress){
       room.send('progress',raw)
@@ -59,6 +61,8 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
   function release() {
     clearTimeout(timeout)
     timeout=undefined
+    if(recovering)world.connectionLost(false)
+    recovering=false
     cancelAnimationFrame(frame)
     lease?.release()
     lease=undefined
@@ -98,7 +102,42 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       const active = await client.joinOrCreate<State>('alderford')
       if (generation !== attempt) { void active.leave(); return }
       room = active
-      active.reconnection.enabled = false
+      // Only resume a fully joined character. Never replay buffered actions.
+      Object.assign(active.reconnection,{enabled:false,minUptime:0,maxRetries:10,maxDelay:2000,maxEnqueuedMessages:0})
+      let reconnects=0
+      active.onDrop(()=>{
+        if(room!==active||recovering||!active.reconnection.enabled)return
+        recovering=true
+        world.connectionLost(true)
+        badge.textContent='Reconnecting…'
+        timeout=window.setTimeout(()=>{
+          if(room!==active||!recovering)return
+          suspend()
+          disconnected('Connection lost. Join again to continue.')
+        },20000)
+      })
+      active.onReconnect(()=>{
+        // Let the SDK acknowledge JOIN_ROOM before requesting the snapshot.
+        queueMicrotask(()=>{
+          if(room!==active){void active.leave();return}
+          active.send('resume')
+        })
+      })
+      active.onMessage('resumed',({scene,accepted})=>{
+        if(room!==active||!recovering)return
+        clearTimeout(timeout)
+        timeout=undefined
+        reconnects++
+        submitted=accepted
+        sent=null
+        lastKit='-'
+        checkpoint=undefined
+        world.apply(scene,true)
+        recovering=false
+        world.connectionLost(false)
+        lastProgress=''
+        save()
+      })
       active.onLeave(code => {
         if (room === active) disconnected(saveError||('Disconnected ('+code+'). Try again.'))
       })
@@ -120,6 +159,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
         world.enterGuest({...data,primary:slot.slot===0})
         clearTimeout(timeout)
         timeout=undefined
+        active.reconnection.enabled=data.resumable===true
         status('Leave multiplayer', true)
         lastProgress=world.progress()
       })
@@ -133,10 +173,11 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       active.onMessage('strikes', event => { if(room===active) world.strikes(event) })
       active.onMessage('battle', state=>{if(room===active){world.battle(state);save()}})
       active.onMessage('effect', event=>{if(room===active) world.effect(event)})
-      active.send('ready',{token:slot.token,seed:world.progress(),name:appearance().name,
+      active.send('ready',{resume:true,token:slot.token,seed:world.progress(),name:appearance().name,
         useSolo:slot.slot===0&&world.useSolo()})
       let lastKit='-'
       let refreshAt = 0
+      let actionSeq=0,nextAction=0,nextBadge=0,nextPing=0,rtt=0
       let spawned = false
       let life=0,dead=false
       let seq = 0, revision = 0
@@ -145,23 +186,34 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       // Send only changed destinations, without waiting for an earlier ack.
       function flush() {
         if (room !== active) return
-        if(performance.now()>=saveAt){save();saveAt=performance.now()+500}
+        if(recovering){frame=requestAnimationFrame(flush);return}
+        const now=performance.now()
+        if(now>=nextPing){
+          nextPing=now+4000
+          active.ping(ms=>{rtt=Math.round(ms)})
+        }
+        if(now>=saveAt){save();saveAt=now+500}
         if(dead){frame=requestAnimationFrame(flush);return}
         const next = goal()
         if (!same(next,sent)) {
           sent = next && {x:next.x,z:next.z}
           active.send('walk',{life,seq:++seq,goal:sent})
         }
-        if (ready && (world.combatDirty() || appearance().kit!==lastKit || world.hits.length || world.claim || world.swing ||
-            world.following() && performance.now() >= refreshAt)) {
-          const {hits,charge,claim,follow,pvp,rest} = world.outgoing()
-          const look=appearance()
-          lastKit=look.kit
-          active.send('act',{life,hits:hits??[],look,pvp:JSON.parse(JSON.stringify(pvp)),rest:!!rest,
-            ...(charge!==undefined?{charge}:{}),...(claim?{claim}:{}),...(follow?{follow}:{})})
-          refreshAt=performance.now()+1500
+        if(ready&&now>=nextAction){
+          nextAction=now+1000/30
+          if(world.combatDirty()||appearance().kit!==lastKit||world.hits.length||world.claim||world.swing||
+              world.following()&&now>=refreshAt)sendAction()
         }
         frame = requestAnimationFrame(flush)
+      }
+      function sendAction(){
+        save()
+        const {hits,charge,claim,follow,pvp,rest} = world.outgoing()
+        const look=appearance()
+        lastKit=look.kit
+        active.send('act',{life,seq:++actionSeq,hits:hits??[],look,pvp:JSON.parse(JSON.stringify(pvp)),rest:!!rest,
+          ...(charge!==undefined?{charge}:{}),...(claim?{claim}:{}),...(follow?{follow}:{})})
+        refreshAt=performance.now()+1500
       }
       active.onStateChange(state => {
         if (room !== active) return
@@ -184,16 +236,18 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
         const accepted = self.ack === seq && same(goal(),sent)
         if (accepted && !self.preview) sent = null
         world.position({life,hp:self.hp,x:self.x,z:self.z,preview:self.preview,heading:self.heading,goal:sent},
-          accepted,++revision,0)
+          accepted,++revision,reconnects)
         const peers: Peer[] = []
         state.players.forEach((p,id) => {
           if (id !== active.sessionId) peers.push({ id, life:p.life, pvp:true,kit:p.kit,hp:p.hp,max:p.max,level:p.level,dueling:p.dueling,name:p.name, x:p.x, z:p.z, preview:p.preview, heading:p.heading, revision })
         })
         render(peers)
+        if(recovering||performance.now()<nextBadge)return
+        nextBadge=performance.now()+500
         const saved=checkpoint&&checkpoint.accepted===submitted&&checkpoint.x===self.x&&
           checkpoint.z===self.z&&checkpoint.hp===self.hp&&!self.preview
         const detail=server?server+' · '+(saved?'Saved #'+checkpoint!.revision:'Saving…'):'Shared combat · 20 Hz'
-        badge.textContent = saveError||'7F.5 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\n'+detail
+        badge.textContent = saveError||'7F.6 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · '+rtt+' ms RTT · '+reconnects+' reconnects · Tick ' + state.tick + '\n'+detail
       })
     } catch (error) {
       if (generation !== attempt) return
@@ -207,7 +261,10 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
     save()
     const previous = room
     room = undefined
-    void previous?.leave()
+    if(previous){
+      previous.reconnection.enabled=false
+      if(previous.connection.isOpen)void previous.leave()
+    }
     release()
   }
   function toggle() {
