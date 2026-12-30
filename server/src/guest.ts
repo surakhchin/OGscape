@@ -6,13 +6,13 @@ export async function reserveGuest(){
   for(const slot of new Set([preferred,0,1,2,3])){
     if(!Number.isInteger(slot)||slot<0||slot>3)continue
     const key=prefix+slot
-    const lease=await new Promise<{token:string,release:()=>void}|null>((resolve,reject)=>{
+    const lease=await new Promise<{slot:number,token:string,release:()=>void}|null>((resolve,reject)=>{
       navigator.locks.request(key,{ifAvailable:true},lock=>{
         if(!lock){resolve(null);return}
         const token=localStorage.getItem(key)??crypto.randomUUID()
         localStorage.setItem(key,token)
         sessionStorage.setItem(prefix+'slot',String(slot))
-        return new Promise<void>(release=>resolve({token,release}))
+        return new Promise<void>(release=>resolve({slot,token,release}))
       }).catch(reject)
     })
     if(lease)return lease

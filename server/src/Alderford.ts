@@ -129,17 +129,28 @@ export class Alderford extends Room<{ state: World }> {
       const id=client.sessionId
       if(this.guests.has(id))return
       try{
-        const guest=new Guest(data?.token,data?.seed)
+        const guest=new Guest(data?.token,data?.seed,data?.useSolo===true)
+        guest.rename(data?.name)
         this.guests.set(id,guest)
         const p=this.spawn(client,guest)
         const loaded=guest.spawn ? guest.revision : null
         guest.save(p)
         client.send('character',{progress:guest.character.progress,hp:p.hp,bootId,loaded,revision:guest.revision})
         client.send('scene',this.encounters.snapshot(id,p,this.state.tick*step))
-      }catch{
-        client.send('saveError','Guest unavailable or already online')
+      }catch(error){
+        const reason=error instanceof Error?error.message:''
+        console.error('Guest join failed',error instanceof Error?error.name:'Unknown')
+        client.send('saveError',reason==='Guest already online'?'Character already online. Try again shortly.':
+          reason.startsWith('Invalid character')?'Character data rejected. Your browser save is intact.':'Could not load guest save')
         client.leave(4001)
       }
+    })
+    this.onMessage('rename',(client,value)=>{
+      const guest=this.guests.get(client.sessionId)
+      const player=this.state.players.get(client.sessionId)
+      if(!guest||!player)return
+      guest.rename(value)
+      player.name=guest.name
     })
     this.onMessage('progress',(client,raw)=>{
       try{this.guests.get(client.sessionId)?.update(raw)}

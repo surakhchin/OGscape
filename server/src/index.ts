@@ -18,7 +18,7 @@ const gameScript=hosted
   : await bundleGame()
 const game = await readFile(file('../../index.html'), 'utf8')
 const server = new Server({
-  transport: new WebSocketTransport(),
+  transport: new WebSocketTransport({maxPayload: 40 * 1024}), // 32 KiB save plus message envelope
   express(app) {
     app.get('/healthz', (_, res) => res.status(200).send('ok'))
     app.get(['/', '/play'], (_, res) => res.send(game))
@@ -28,4 +28,4 @@ const server = new Server({
 })
 server.define('alderford', Alderford)
 await server.listen(port, host)
-console.log('OGscape 7F.4 at http://' + host + ':' + port)
+console.log('OGscape 7F.5 at http://' + host + ':' + port)

@@ -14,6 +14,7 @@ type Movement = {
   position(state: Motion & {life:number,hp:number,goal:Tile|null}, accepted:boolean, revision:number, reconnects:number):void
   serverNpcs?:boolean
   progress():string
+  useSolo():boolean
   enterGuest(data:unknown):void
   exitGuest():void
   combatDirty():boolean
@@ -32,8 +33,8 @@ type Movement = {
 }
 const same = (a:Tile|null,b:Tile|null) => a?.x===b?.x && a?.z===b?.z
 
-export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(text:string,enabled:boolean)=>void,
-  _connect:unknown, getPath:()=>Tile[], appearance:()=>{level:number,kit:string}, _measure:unknown, world:Movement) {
+export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(text:string,enabled:boolean,message?:string)=>void,
+  _connect:unknown, getPath:()=>Tile[], appearance:()=>{name:string,level:number,kit:string}, _measure:unknown, world:Movement) {
   const client = new Client((OGSCAPE_GAME_ORIGIN || location.origin).replace(/^http/, 'ws'))
   const badge = document.getElementById('netStats')!
   const title = document.title
@@ -45,6 +46,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
   let lastProgress:string|undefined
   let saveError=''
   let submitted=0
+  let timeout:number|undefined
   function save(){
     if(!room||lastProgress===undefined)return
     const raw=world.progress()
@@ -55,6 +57,8 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
     }
   }
   function release() {
+    clearTimeout(timeout)
+    timeout=undefined
     cancelAnimationFrame(frame)
     lease?.release()
     lease=undefined
@@ -70,7 +74,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
     room = undefined
     enabled = false
     release()
-    status('Join multiplayer', false)
+    status('Join multiplayer', false,message)
     document.title = title
     badge.hidden = !message
     badge.textContent = message
@@ -78,6 +82,11 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
   async function join() {
     const attempt = ++generation
     status('Cancel join', true)
+    timeout=window.setTimeout(()=>{
+      if(generation!==attempt)return
+      suspend()
+      disconnected('Join timed out. Try again.')
+    },15000)
     badge.hidden = false
     badge.title = 'Multiplayer · Shared combat'
     badge.textContent = 'Joining Alderford…'
@@ -90,8 +99,8 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       if (generation !== attempt) { void active.leave(); return }
       room = active
       active.reconnection.enabled = false
-      active.onLeave(() => {
-        if (room === active) disconnected(saveError||'Disconnected')
+      active.onLeave(code => {
+        if (room === active) disconnected(saveError||('Disconnected ('+code+'). Try again.'))
       })
       submitted=0
       let server=''
@@ -108,7 +117,10 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
         if(room!==active)return
         world.serverNpcs=true
         server=data.bootId?'Server '+data.bootId+' · '+(data.loaded===null?'New guest':'Loaded #'+data.loaded):''
-        world.enterGuest(data)
+        world.enterGuest({...data,primary:slot.slot===0})
+        clearTimeout(timeout)
+        timeout=undefined
+        status('Leave multiplayer', true)
         lastProgress=world.progress()
       })
       active.onMessage('scene', scene => {
@@ -121,7 +133,8 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       active.onMessage('strikes', event => { if(room===active) world.strikes(event) })
       active.onMessage('battle', state=>{if(room===active){world.battle(state);save()}})
       active.onMessage('effect', event=>{if(room===active) world.effect(event)})
-      active.send('ready',{token:slot.token,seed:world.progress()})
+      active.send('ready',{token:slot.token,seed:world.progress(),name:appearance().name,
+        useSolo:slot.slot===0&&world.useSolo()})
       let lastKit='-'
       let refreshAt = 0
       let spawned = false
@@ -158,10 +171,10 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
           hero.x = self.x
           hero.z = self.z
           hero.model.position.set(self.x, .1, self.z)
-          document.title = self.name + ' · OGscape 7F.3'
           spawned = true
           frame = requestAnimationFrame(flush)
         }
+        if(document.title!==self.name+' · OGscape')document.title=self.name+' · OGscape'
         dead=self.hp===0
         if(self.life!==life){
           life=self.life
@@ -180,13 +193,13 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
         const saved=checkpoint&&checkpoint.accepted===submitted&&checkpoint.x===self.x&&
           checkpoint.z===self.z&&checkpoint.hp===self.hp&&!self.preview
         const detail=server?server+' · '+(saved?'Saved #'+checkpoint!.revision:'Saving…'):'Shared combat · 20 Hz'
-        badge.textContent = saveError||'7F.4 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\n'+detail
+        badge.textContent = saveError||'7F.5 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\n'+detail
       })
-      status('Leave multiplayer', true)
     } catch (error) {
       if (generation !== attempt) return
       console.error(error)
-      disconnected('Game server unavailable')
+      void room?.leave()
+      disconnected(error instanceof Error&&error.message==='All guest slots in use'?error.message:'Game server unavailable')
     }
   }
   function suspend() {
@@ -202,5 +215,5 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
     if (enabled) void join()
     else { suspend(); disconnected('') }
   }
-  return { toggle, suspend, hide:save, resume(){ if (enabled && !room) void join() }, speak(){ return 'local' } }
+  return { toggle, rename(name:string){room?.send("rename",name)}, suspend, hide:save, resume(){ if (enabled && !room && timeout===undefined) void join() }, speak(){ return 'local' } }
 }

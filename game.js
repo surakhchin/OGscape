@@ -88,7 +88,7 @@ const view={yaw:.36,pitch:.68}
 const keys=new Set()
 onkeydown=e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea,select,[contenteditable]')||e.metaKey||e.altKey||e.ctrlKey)return
- if(ui('resetDialog').open)return
+ if(ui('crossing').open||ui('resetDialog').open)return
  if(e.key==='Escape'){showSettings(false);if(!arena.active)selectPlayer(null)}
  if(e.key==='Enter'&&e.target.matches('button'))return
  if(e.code==='KeyM'&&!e.repeat){e.preventDefault();return toggleMap()}
@@ -848,7 +848,7 @@ try{
  }
 }catch{pauseSaving('Browser save unavailable. Progress will only last this session.')}
 function saveProgress(){
- if(!saving||guestActive)return
+ if(!saving||(guestActive&&!sharedWorld.linked))return
  const next=duel.progress()
  if(next===lastSave)return
  try{
@@ -857,6 +857,7 @@ function saveProgress(){
   }
   localStorage.setItem(saveKey,next)
   lastSave=next
+  if(guestActive)localStorage.setItem(linkKey,next)
  }catch{pauseSaving('Browser storage unavailable. New progress cannot be saved.')}
 }
 globalThis.addEventListener?.('pagehide',saveProgress)
@@ -897,6 +898,7 @@ ui('confirmReset').onclick=()=>{
    throw new Error('Save changed')
   }
   localStorage.removeItem('ogscape.skills.v1')
+  localStorage.removeItem(linkKey)
   localStorage.setItem(saveKey,fresh.progress())
  }catch{
   ui('resetError').textContent='Could not reset. Reload to check for a newer save and make sure browser storage is enabled.'
@@ -1544,7 +1546,7 @@ function pick(e){
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
- if(obj?.kind==='portal')return portal.tag.textContent
+ if(obj?.kind==='portal')return 'Use portal'
  if(obj?.peerId)return (pvpSafe(hero)||pvpSafe(obj)?'Protected · ':'Attack · ')+obj.name
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
@@ -1848,7 +1850,7 @@ function previewWalk(){
  sharedWorld.predicting=true
 }
 function walkTo(goal,tree=null){
- if(tree?.kind==='portal')return portal.tag.click()
+ if(tree?.kind==='portal')return portal.ask(true)
  if(guestActive&&hero.fallAt!=null)return
  if(!tree&&!interactionTarget&&!arena.active&&!duel.action&&!duel.locked&&path.length&&!distance(path.at(-1),goal))return
  arena.clearFocus()
@@ -2058,6 +2060,7 @@ nameInput.onkeydown=e=>{if(e.key==='Enter')nameInput.blur()}
 nameInput.onchange=()=>{
  displayName=nameInput.value=cleanName(nameInput.value)
  try{localStorage.setItem('ogscape.name',displayName)}catch{}
+ if(guestActive&&displayName)network.rename(displayName)
 }
 function openChat(){
  keys.clear()
@@ -2752,9 +2755,23 @@ const arena={
  }
 }
 const sharedPiles=new Map()
+const linkKey=saveKey+'.lastOnline'
 const sharedWorld={
+ useSolo(){
+  if(!saving||localStorage.getItem(saveKey)!==lastSave)return false
+  const synced=localStorage.getItem(linkKey)
+  if(synced===null)return ui('crossSource').value==='solo'
+  return synced!==duel.progress()
+ },
  progress(){return duel.progress()},
- enterGuest({progress,hp}){
+ enterGuest({progress,hp,primary}){
+  this.linked=primary&&saving
+  if(this.linked){
+   try{
+    if(localStorage.getItem(saveKey)!==lastSave)this.linked=false
+    else if(!localStorage.getItem(saveKey+'.beforeLink'))localStorage.setItem(saveKey+'.beforeLink',duel.progress())
+   }catch{this.linked=false}
+  }
   guestActive=true
   hero.life=0
   this.guest={progress:duel.progress(),x:hero.x,z:hero.z,hp:hero.hp,ground:duel.ground,
@@ -2774,20 +2791,25 @@ const sharedWorld={
  exitGuest(){
   if(!this.guest)return
   const {progress,x,z,hp,ground,abilityReady,shieldReady}=this.guest
-  duel.restoreProgress(JSON.parse(progress))
+  if(!this.linked)duel.restoreProgress(JSON.parse(progress))
   for(const pile of duel.ground.values()){
    lootLabels.get(pile)?.remove()
    lootLabels.delete(pile)
   }
   Object.assign(duel,{ground,abilityReady,shieldReady,barrier:0})
   for(const pile of ground.values())showLoot(pile)
-  Object.assign(hero,{x,z,hp,dash:null})
+  Object.assign(hero,{x,z,hp:Math.min(hp,duel.maxHP),dash:null})
   delete hero.life
   if(hero.fallAt!=null)resetPose(hero)
   hero.model.position.set(x,.1,z)
   this.rest=false
   this.guest=null
   guestActive=false
+  if(this.linked){
+   saveProgress()
+   if(saving)try{localStorage.setItem(linkKey,duel.progress())}catch{}
+  }
+  this.linked=false
   refresh()
  },
  strikes:playStrikes,
@@ -2965,9 +2987,58 @@ function createPortal(){
  const arch=new T.Group()
  arch.position.set(gate.x,1.36,gate.z)
  scene.add(arch)
- const tag=gate.tag=document.createElement('button')
- tag.className='siteLabel'
- document.body.append(tag)
+ const tag=ui('crossing'),input=ui('portalName'),fade=ui('worldFade')
+ let online=false,joining=false,nearOnly=false,transition=false
+ const near=()=>rangeDistance(hero,gate)<=4||Math.abs(hero.x)<=2&&Math.abs(hero.z)<=1
+ function position(){
+  project(tag,arch.position,1.58)
+  const w=tag.offsetWidth/2+6
+  tag.style.left=Math.max(w,Math.min(innerWidth-w,(1+v.x)*innerWidth/2))+'px'
+  tag.style.top=Math.max(tag.offsetHeight+6,Math.min(innerHeight-6,(1-v.y)*innerHeight/2))+'px'
+ }
+ gate.ask=local=>{
+  if(tag.open)return
+  if(joining)return network.toggle()
+  if(transition)return
+  if(local&&!near())return say('Move closer to the portal or onto the bridge.','warning')
+  nearOnly=local
+  showSettings(false)
+  keys.clear()
+  resetTouch()
+  ui('crossQuestion').textContent='Are you sure you want to go to '+(online?'single player':'multiplayer')+'?'
+  input.value=displayName
+  input.disabled=ui('crossName').hidden=online
+  input.setCustomValidity('')
+  ui('crossChoice').hidden=true
+  try{
+   ui('crossChoice').hidden=online||!localStorage.getItem('ogscape.guest.v1.0')||localStorage.getItem(linkKey)!==null
+  }catch{}
+  tag.showModal()
+  if(!local){tag.style.left='50%';tag.style.top=(innerHeight+tag.offsetHeight)/2+'px'}
+  else position()
+  if(online||displayName)ui('crossNo').focus()
+  else input.focus()
+ }
+ input.oninput=()=>input.setCustomValidity('')
+ ui('crossNo').onclick=()=>tag.close()
+ ui('crossForm').onsubmit=e=>{
+  e.preventDefault()
+  if(transition)return
+  if(!online){
+   if(!cleanName(input.value)){
+    input.setCustomValidity('Enter a display name using letters or numbers.')
+    return input.reportValidity()
+   }
+   nameInput.value=input.value
+   nameInput.onchange()
+   saveProgress()
+  }
+  tag.close()
+  if(nearOnly&&!near())return say('Move closer to the portal.','warning')
+  transition=true
+  fade.classList.add('active')
+  setTimeout(()=>network.toggle(),270)
+ }
  for(let i=0;i<16;i++){
   const a=i*Math.PI/8
   const block=shape(-1.24*Math.sin(a),1.24*Math.cos(a),0,.47,.32,.44,
@@ -3002,26 +3073,40 @@ function createPortal(){
  const veil=interactive(gate,new T.Mesh(new T.CircleGeometry(1.08,40),
   new T.MeshLambertMaterial({map,emissiveMap:map,side:T.DoubleSide})))
  arch.add(veil)
- gate.mode=(text,enabled)=>{
-  tag.textContent=text==='Cancel join'?text:enabled?'Single player':'Multiplayer'
-  glow.color.setHex(enabled?0xffcc67:0x65fff1)
-  tag.style.borderColor=tag.style.color='#'+glow.color.getHexString()
+ gate.mode=(text,enabled,message)=>{
+  joining=text==='Cancel join'
+  online=enabled&&!joining
+  if(tag.open)tag.close()
+  glow.color.setHex(online?0xffcc67:0x65fff1)
   veil.material.color.copy(glow.color)
+  if(!joining){
+   transition=false
+   fade.classList.remove('active')
+   if(message)say(message,'warning')
+  }else{
+   setTimeout(()=>{
+    if(!joining)return
+    fade.classList.remove('active')
+    say('Joining multiplayer…')
+   },1100)
+  }
  }
  gate.mode('',false)
  gate.draw=now=>{
   veil.rotation.z=now*.00085
-  project(tag,arch.position,1.58)
-  tag.hidden=rangeDistance(hero,gate)>16||Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1
+  if(tag.open&&nearOnly){
+   if(!near())tag.close()
+   else position()
+  }
  }
  return gate
 }
 const onlineButton=ui('online')
 let portal
-const network=multiplayer(hero,showVisitors,(text,enabled)=>{
+const network=multiplayer(hero,showVisitors,(text,enabled,message)=>{
  talk.hidden=!enabled
  chatLine.placeholder=enabled?'Nearby chat · Everyone nearby can read this':'Enter to speak · Esc to cancel'
- portal?.mode(text,enabled)
+ portal?.mode(text,enabled,message)
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
 },undefined,()=>path,publicAppearance,(ms,count)=>{
@@ -3038,7 +3123,7 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
 if(network.offline)onlineButton.hidden=true
 else{
  portal=createPortal()
- portal.tag.onclick=onlineButton.onclick=()=>network.toggle()
+ onlineButton.onclick=()=>portal.ask(false)
 }
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)

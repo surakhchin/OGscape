@@ -143,7 +143,7 @@ summary{cursor:pointer}
 #preview{max-width:175px}
 #retreat{color:#ffcf69;font-weight:bold}
 #nameLabel{font:13px system-ui;color:#ffdb88;padding:4px}
-#playerName{width:100%;box-sizing:border-box;font:16px Georgia;color:white;background:#0f211e;border:1px solid #ad915b;border-radius:4px;margin-top:4px;padding:6px}
+#portalName,#playerName{width:100%;box-sizing:border-box;font:16px Georgia;color:white;background:#0f211e;border:1px solid #ad915b;border-radius:4px;margin-top:4px;padding:6px}
 #talk{float:right;pointer-events:auto;min-height:36px;margin-left:6px;color:#8fffe2}
 button.enemyTag.peer{pointer-events:auto;font: bold 13px Georgia;cursor:pointer}
 button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73ffda;box-shadow:0 0 0 2px #0a201d,0 0 12px #73ffda66}
@@ -289,6 +289,16 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 @media (any-pointer:coarse) and (max-width:560px){
  #atlas{top:112px;max-height:calc(100dvh - 124px)}
 }
+#crossing{position:fixed;inset:auto;margin:0;transform:translate(-50%,-100%);width:min(272px,85vw);box-sizing:border-box;padding:14px;background:#112724fa;color:#ffedc9;border:1px solid #d6af65;border-radius:9px;box-shadow:0 6px 26px #0007;font:bold 15px/1.35 Georgia}
+#crossing::backdrop{background:#07181830}
+#crossing label{font:13px system-ui;color:#ace9db}
+#crossing label:not([hidden]){display:block;margin:9px 0}
+#crossing select{width:100%;font-size:16px;margin-top:4px}
+#crossing .answers{position:static;display:flex;gap:8px;padding:0;margin-top:12px;background:none;border:0;box-shadow:none;pointer-events:auto;width:auto;transform:none}
+#crossing button{flex:1;min-height:40px}
+#crossing button[type=submit]{background:#e5c17a;color:#142523}
+#worldFade{position:fixed;inset:0;z-index:10000;background:#030809;opacity:0;pointer-events:none;transition:opacity .26s}
+#worldFade.active{opacity:.94;pointer-events:auto}
 </style>
 
 <div id="prayers" role="group" aria-label="Protection prayers"></div>
@@ -306,6 +316,17 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
   <button id="resetCharacter">Reset character</button>
  </div>
 </div>
+<div id="worldFade"></div>
+<dialog id="crossing" aria-labelledby="crossQuestion">
+ <form id="crossForm">
+  <div id="crossQuestion"></div>
+  <label id="crossName">Display name<input id="portalName" maxlength="16" autocomplete="off" required></label>
+  <label id="crossChoice">Choose one character for both worlds
+   <select id="crossSource"><option value="solo">Use my solo character</option><option value="server">Use my online character</option></select>
+  </label>
+  <div class="answers"><button type="submit">Yes</button><button type="button" id="crossNo">No</button></div>
+ </form>
+</dialog>
 <dialog id="resetDialog" aria-labelledby="resetTitle" aria-describedby="resetText">
  <h2 id="resetTitle">Reset your character?</h2>
  <p id="resetText">This permanently replaces your progress in this browser. You’ll lose your gear, gold, chest contents and XP. You’ll restart in Alderford with all skills at level 10 and the original starter items.</p>
