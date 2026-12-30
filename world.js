@@ -86,7 +86,8 @@ export class Duel {
   if(typeof data.bowMode==='string'&&Object.hasOwn(bowModes,data.bowMode))this.bowMode=data.bowMode
   if(typeof data.spell==='string'&&Object.hasOwn(recipes,data.spell))this.spell=data.spell
   this.staffMelee=data.staffMelee===true
-  if(['Melee','Magic','Range'].includes(data.prayer))this.prayer=data.prayer
+  if(data.spell===null)this.spell=null
+  if(['Melee','Magic','Range',null].includes(data.prayer))this.prayer=data.prayer
   this.restoreSkills(data.xp)
   return true
  }
@@ -594,7 +595,7 @@ export class Duel {
   this.nextShot=this.clock+mode.ticks-(this.weaponSpec?.speed||0)
   const maximum=this.maxHit
   for(let shot=0;shot<(double?2:1)&&this.rival.hp;shot++){
-   if(!this.launching)this.stock.Arrows--
+   if(!this.shared?.serverNpcs&&!this.launching)this.stock.Arrows--
    const hit=mode.accuracy===1||this.random()<mode.accuracy+.01*(this.level('Ranged')-1)
    this.strike(this.player,'Bow',hit?1+Math.floor(this.random()*maximum):0,maximum,shot?'Double Tap':'')
   }
@@ -656,7 +657,7 @@ export class Duel {
    this.notify('Not enough runes for '+kind+'.')
    return false
   }
-  for(const [name,n] of cost)this.stock[name]-=n
+  if(!this.shared?.serverNpcs)for(const [name,n] of cost)this.stock[name]-=n
   this.cooldown=this.clock+8-(catalog[this.fitted.Staff]?.speed||0)
   this.alert=true
   if(kind==='Root')this.root=this.clock+(empowered?21:11)
@@ -664,12 +665,16 @@ export class Duel {
   if(kind==='Frost')this.root=this.clock+(empowered?11:6)
   const [minimum,maximum]=this.spellRange(kind)
   const damage=minimum===maximum?minimum:minimum+Math.floor(this.random()*(maximum-minimum+1))
-  if(kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(empowered?4:2,this.rival.hp))
+  if(!this.shared?.serverNpcs&&kind==='Drain')this.player.hp=Math.min(this.maxHP,this.player.hp+Math.min(empowered?4:2,this.rival.hp))
   const boost=n=>empowered&&maximum>minimum?Math.ceil(n*1.5):n
   this.strike(this.player,kind,boost(damage),maximum>minimum?boost(maximum):0,empowered?'Empower':'')
   return true
  }
  strike(from,kind,damage,maximum=0,special=''){
+  if(this.shared?.serverNpcs){
+   if(from===this.player)this.shared.hit(this.rival,kind,0,special)
+   return
+  }
   if(this.shared&&from!==this.player&&!from.aggro)return
   let absorbed=0
   if(from!==this.player){
@@ -757,7 +762,7 @@ export class Duel {
    }
   }
   if(t<this.escape){
-   if(t>=this.root&&t%2===0){
+   if(!this.shared?.serverNpcs&&t>=this.root&&t%2===0){
     const home=island(b)
     const step=route(b,{x:home.x+(b.x>=p.x?8:-8),z:0})?.[0]
     if(step&&distance(step,p))Object.assign(b,step)
@@ -779,7 +784,7 @@ export class Duel {
    }
    return
   }
-  if((!this.shared||b.aggro)&&!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
+  if(!this.shared?.serverNpcs&&(!this.shared||b.aggro)&&!this.escape&&this.alert&&t>=this.root&&distance(p,b)>1){
    const others=new Set(this.enemies.filter(e=>e!==b&&e.hp).map(e=>key(e.x,e.z)))
    const step=route(b,p,1,distance,others)?.[0]
    if(step&&!safe(step))Object.assign(b,step)

@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: ogscape-game
+    runtime: node
+    region: ohio
+    plan: starter
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm ci --prefix server && npm --prefix server run build
+    startCommand: npm --prefix server start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: OGSCAPE_DATA_DIR
+        value: /var/data/guests
+    disk:
+      name: ogscape-guests
+      mountPath: /var/data
+      sizeGB: 1
+    # During the preview, this service also serves the Colyseus web client.
+    buildFilter:
+      paths:
+        - server/src/**
+        - server/package*.json
+        - server/tsconfig.json
+        - backend/src/**
+        - game.js
+        - multiplayer.js
+        - motion.js
+        - world.js
+        - index.html
+        - Alderford.svg
+        - render.yaml

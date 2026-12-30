@@ -720,11 +720,7 @@ function createKit(owner){
    const dx=-offset*Math.sin(lean)-arm.position.x
    const dy=y+offset*Math.cos(lean)*Math.cos(pitch)-arm.position.y
    const dz=z+offset*Math.cos(lean)*Math.sin(pitch)
-   const reach=Math.min(.592,Math.hypot(dx,dy,dz))
-   const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
-   const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
-   arm.rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
-   owner.elbows[i].rotation.x=-bend
+   reachHand(owner,i,dx,dy,dz)
   }
  }
  const tinted={
@@ -838,7 +834,7 @@ const duel=new Duel(hero,bot,say,animate)
 duel.enemies=enemies
 duel.starterKit()
 const saveKey='ogscape.character.v1'
-let lastSave=null,saving=true,xpTimer
+let lastSave=null,saving=true,xpTimer,guestActive=false
 function pauseSaving(message){
  saving=false
  say(message,'warning')
@@ -852,7 +848,7 @@ try{
  }
 }catch{pauseSaving('Browser save unavailable. Progress will only last this session.')}
 function saveProgress(){
- if(!saving)return
+ if(!saving||guestActive)return
  const next=duel.progress()
  if(next===lastSave)return
  try{
@@ -886,6 +882,7 @@ document.addEventListener('pointerdown',e=>{
  if(!ui('settingsMenu').hidden&&!ui('settings').contains(e.target))showSettings(false)
 })
 ui('resetCharacter').onclick=()=>{
+ if(sharedWorld.guest)return say('Leave multiplayer to reset your solo character.')
  showSettings(false)
  keys.clear()
  resetTouch()
@@ -1265,7 +1262,7 @@ function refresh(){
    const level=d.level(skill),start=threshold(level),next=threshold(level+1)
    body+='<div class="skill" title="'+info[skill]+'"><span>'+skill+' · '+level+'</span><small>'+(level===99?'Max level':xp+' / '+next+' XP')+'</small><progress max="'+(next-start)+'" value="'+(level===99?next-start:xp-start)+'"></progress></div>'
   }
-  hint='Hitpoints gain 1 XP per damage dealt and 2 max HP per level. Attack, Ranged and Magic upgrade your sword, bow and staff at 11, 13 and 16. Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. Controlled splits XP. Bows and spells train their own skills. '+(saving?'Character autosaves in this browser.':'Saving paused for this session.')
+  hint='Hitpoints gain 1 XP per damage dealt and 2 max HP per level. Attack, Ranged and Magic upgrade your sword, bow and staff at 11, 13 and 16. Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. Controlled splits XP. Bows and spells train their own skills. '+(guestActive?'Guest autosaves on the game server.':saving?'Character autosaves in this browser.':'Saving paused for this session.')
  }else if(tab==='Items'){
   const slots=backpack||d.itemsIn(viewItem)
   const status=(d.gearName(w)||'Unarmed')+(off?' + Shield':'')
@@ -1321,6 +1318,7 @@ function refresh(){
  showBarrier()
 }
 function usePinned(action){
+ if(guestActive&&hero.fallAt!=null)return
  if(action==='Shield')duel.equip(action)
  else if(arena.active){
   duel.equip(action)
@@ -1362,7 +1360,7 @@ function useAction(action){
   return refresh()
  }
  if(action==='Hide'){say(duel.work('Hide'));return refresh()}
- if(arena.stage==='locked'&&(action==='Apple'||action==='Pie'))return arena.request(action)
+ if((sharedWorld.serverNpcs||arena.stage==='locked')&&(action==='Apple'||action==='Pie'))return arena.request(action)
  if(action==='Pie'){duel.eat('Pie');return refresh()}
  if(action in duel.stock||action in duel.goods)return inspectItem(action)
  if(action==='Apple')duel.eat()
@@ -1784,6 +1782,7 @@ function interact(obj){
   return refresh()
  }
  if(obj.kind==='rest'){
+  if(sharedWorld.serverNpcs){sharedWorld.rest=true;return}
   hero.hp=duel.maxHP
   return say('You rest at the Copper Kettle. Your health is restored.')
  }
@@ -1848,6 +1847,7 @@ function previewWalk(){
  sharedWorld.predicting=true
 }
 function walkTo(goal,tree=null){
+ if(guestActive&&hero.fallAt!=null)return
  if(!tree&&!interactionTarget&&!arena.active&&!duel.action&&!duel.locked&&path.length&&!distance(path.at(-1),goal))return
  arena.clearFocus()
  if(arena.active){
@@ -1907,6 +1907,7 @@ ui('walk').onclick=()=>{
 }
 ui('attack').onclick=()=>{menu.hidden=true;menuTarget?.peerId?attackPlayer(menuTarget):attackEnemy(menuTarget)}
 function attackEnemy(enemy){
+ if(guestActive&&hero.fallAt!=null)return
  arena.clearFocus()
  if(arena.active)return say('Already fighting a player.')
  menu.hidden=true
@@ -2108,6 +2109,12 @@ duel.onCharge=(steps,duration,target)=>{
  chargeDash(hero,steps,duration,target)
 }
 function tick(){
+ if(guestActive&&hero.fallAt!=null){
+  stop()
+  ui('life').textContent='0 / '+duel.maxHP
+  ui('lock').textContent='Defeated · Returning to Alderford…'
+  return
+ }
  if(steer?.active)arena.clearFocus()
  if(arena.active){
   if(steer?.active&&arena.ready)arena.request("retreat")
@@ -2176,12 +2183,86 @@ function project(el,pos,h){
  // The vitals bar is translated up by its full height, so top is its bottom edge.
  if(el.id==='vitals')ui('prayers').style.setProperty('--vitals-bottom',top)
 }
+// A new player life is a teleport even when spawn is just across the bridge.
+function syncPlayerLife(a,state){
+ if(state.life==null)return
+ const respawn=a.life!=null&&state.life!==a.life
+ a.life=state.life
+ if(!respawn&&state.hp!==0)return
+ if(!respawn&&a.fallAt!=null)return
+ a.x=state.x;a.z=state.z;a.hp=state.hp
+ a.dash=null
+ a.waypoints=[]
+ delete a.routePlan
+ a.model.position.set(a.x,.1,a.z)
+ if(a===hero){
+  stop();resetTouch();duel.reset()
+  arena.clearFocus()
+  arena.escapeTo=arena.command=arena.ability=undefined
+  sharedWorld.predicting=false
+  sharedWorld.hits=[]
+  sharedWorld.claim=sharedWorld.charge=sharedWorld.swing=undefined
+  sharedWorld.rest=false
+  duel.barrier=0
+  selectPlayer(null)
+ }
+ if(state.hp===0){
+  // Hold the last tile until the killing swing or projectile arrives.
+  const last=effects.findLast(e=>e.b===a&&e.life===a.life&&e.damage>0)
+  a.fallAt=Math.max(performance.now(),last?last.start+last.duration:0)
+ }else{
+  resetPose(a)
+  a.splat.hidden=true
+ }
+}
+// Two-link arm solver in torso space, shared by grip and face poses.
+function reachHand(a,i,dx,dy,dz){
+ const reach=Math.min(.592,Math.hypot(dx,dy,dz))
+ const bend=Math.acos(T.MathUtils.clamp((reach*reach-.292**2-.3**2)/(2*.292*.3),-1,1))
+ const lift=Math.atan2(.3*Math.sin(bend),.292+.3*Math.cos(bend))
+ a.arms[i].rotation.set(lift-Math.atan2(Math.hypot(dx,dz),-dy),Math.atan2(dx,dz),0,'YXZ')
+ a.elbows[i].rotation.x=-bend
+}
+function playerCollapse(a,elapsed){
+ const ease=(start,end)=>{
+  const t=T.MathUtils.clamp((elapsed-start)/(end-start),0,1)
+  return t*t*(3-2*t)
+ }
+ const kneel=ease(0,335),cover=ease(100,470),bow=ease(270,590)
+ const drop=ease(645,1080),settle=ease(1050,1210)
+ const impact=Math.sin(Math.PI*ease(1060,1190))
+ const {gear,twoHander,launcher,cloak}=a.kit
+ for(const item of Object.values(gear))item.visible=false
+ twoHander.visible=launcher.visible=false
+ cloak.rotation.x=.14*(1-drop)
+ // Bend the shins back, then pivot over the planted knees.
+ const thigh=1.34*drop-.12*kneel*(1-drop)
+ const shin=1.53*kneel
+ const hip=.39*Math.cos(thigh)+.43*Math.cos(shin)+.05*kneel+.022*impact
+ const back=-.39*Math.sin(thigh)
+ a.waist.position.set(0,hip+.08,back)
+ a.waist.rotation.set(.12*kneel+.21*bow+1.19*drop-.06*impact,0,.04*bow*(1-drop))
+ const nod=.34*bow-.26*drop
+ a.head.rotation.set(nod,.12*settle,0)
+ for(let i=0;i<2;i++){
+  const side=i?1:-1
+  a.legs[i].position.set(side*(.117+.036*kneel),hip,back)
+  a.legs[i].rotation.set(thigh,0,0)
+  a.knees[i].rotation.x=shin-thigh
+  // Raise each glove in front of the chest before bringing it to the eyes.
+  const arm=a.arms[i]
+  const z=.276*Math.cos(nod)*cover+.22*Math.sin(Math.PI*cover)+.04*(1-cover)
+  const y=(1.62-.276*Math.sin(nod)-arm.position.y)*cover-.56*(1-cover)
+  reachHand(a,i,(side*.075-arm.position.x)*cover,y,z)
+ }
+}
 function fallenPose(a,now){
  const {fall,buckle,impact,fold,settle}=collapse(now-a.fallAt,a.role)
  const pos=a.model.position
  a.blade.visible=false
  const beast=a.role==='hog'||a.wings
- if(beast){
+ if(a.kit)playerCollapse(a,now-a.fallAt)
+ else if(beast){
   const large=a.role==='dragon'
   const radius=large?.91:a.wings?.39:.48
   const angle=fall*1.57-.08*impact
@@ -2224,7 +2305,8 @@ function resetPose(a){
   a.body.position.set(0,0,0)
   for(const wing of a.wings||[])wing.rotation.y=0
  }else{
-  for(const leg of a.legs){
+  for(const [i,leg] of a.legs.entries()){
+   leg.position.x=i?.117:-.117
    leg.position.y=.82
    leg.position.z=0
    leg.rotation.z=0
@@ -2233,7 +2315,7 @@ function resetPose(a){
 }
 function pose(a,now,dt){
  if(a.fallAt!=null){
-  if(a.hp)resetPose(a)
+  if(a.hp&&!(guestActive&&a===hero))resetPose(a)
   else if(now>=a.fallAt)return fallenPose(a,now)
  }
  const pos=a.model.position
@@ -2343,7 +2425,7 @@ function pose(a,now,dt){
 function publicAppearance(){
  const slots=[duel.weapon,duel.shield&&'Shield',...Object.keys(duel.armor).filter(slot=>duel.armor[slot])]
  const kit=slots.filter(Boolean).map(slot=>duel.fitted[slot]||slot).join('|')
- return {name:displayName,kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
+ return {...(sharedWorld.serverNpcs?{xp:duel.xp,style:duel.style}:{}),name:displayName,kit,hp:hero.hp,max:duel.maxHP,level:duel.characterLevel}
 }
 function visitorOutfit(kit){
  const outfit={armor:{Helm:false,Cloak:false,Mail:false,Greaves:false,Boots:false},fitted:{},shield:false,weapon:null}
@@ -2369,11 +2451,16 @@ playerRing.rotation.x=-Math.PI/2
 playerRing.position.y=.06
 let selectedPlayer=null
 function attackPlayer(player){
- if(arena.bout||visitors.get(player.peerId)!==player||!player.hp)return
+ if(guestActive&&hero.fallAt!=null)return
+ if(visitors.get(player.peerId)!==player||!player.hp)return
+ if(arena.bout){
+  if(sharedWorld.serverNpcs&&arena.bout.foe===player.peerId&&!arena.command)arena.command='attack'
+  return
+ }
  if(!duel.shared||!player.pvp||player.dueling)return
  if(!openPvp(hero,player))return say('Both players must be outside Alderford.')
  if(duel.locked&&!duel.leave())return
- if(arena.focus===player.peerId)return
+ if(arena.focus===player.peerId)return arena.fire()
  const opener=duel.opener
  arena.clearFocus()
  stop();duel.reset()
@@ -2425,7 +2512,7 @@ function showVisitors(players,volleys=[]){
    a.words.className='words'
    a.words.hidden=true
    a.label.append(a.caption,a.words)
-   a.label.title='Target and attack player'
+   a.label.title=player.pvp?'Target and attack player':'Nearby player'
    a.label.onclick=()=>attackPlayer(a)
    a.label.className='enemyTag peer'
    a.label.hidden=true
@@ -2448,9 +2535,14 @@ function showVisitors(players,volleys=[]){
    say(a.name+' · '+speech.text,'speech')
   }
   a.pvp=player.pvp
+  if(sharedWorld.serverNpcs&&player.dueling&&!a.dueling){
+   a.waypoints=[]
+   delete a.routePlan
+  }
   a.dueling=player.dueling
   a.fx=player.fx
   a.hp=hp??1
+  syncPlayerLife(a,player)
   if(!a.hp&&selectedPlayer===a)selectPlayer(null)
   const caption=a.name+(level?' · Lv '+level+' · '+hp+'/'+max+' HP':'')
   if(a.caption.textContent!==caption)a.caption.textContent=caption
@@ -2467,15 +2559,19 @@ function showVisitors(players,volleys=[]){
  for(const {id,x,z,seq,list} of volleys){
   if(lastVolley.get(id)===seq)continue
   lastVolley.set(id,seq)
-  const shooter=visitors.get(id)??{x,z,model:{position:new T.Vector3(x,.1,z)}}
-  list.forEach((shot,i)=>{
-   const target=enemies[shot.id]
-   const clip=shot.kind==='Bow'?'Bow:'+(shot.style||'Accurate'):shot.kind
-   if(target&&target.life===shot.life&&Object.hasOwn(clips,clip)){
-    animate(shooter,target,shot.kind,shot.damage,false,0,i?'Double Tap':'',shot)
-   }
-  })
+  playStrikes({id,x,z,list})
  }
+}
+function playStrikes({id,x,z,list}){
+ const shooter=id===arena.id?hero:visitors.get(id)??{x,z,model:{position:new T.Vector3(x,.1,z)}}
+ list.forEach((shot,i)=>{
+  const target=enemies[shot.id]
+  const style=Object.hasOwn(bowModes,shot.style)?shot.style:'Accurate'
+  const clip=shot.kind==='Melee'?'Melee:Controlled':shot.kind==='Bow'?'Bow:'+style:shot.kind
+  if(target&&target.life===shot.life&&Object.hasOwn(clips,clip)){
+   animate(shooter,target,shot.kind,shot.damage,false,0,i&&shot.kind==='Bow'?'Double Tap':shot.special||'',{...shot,style})
+  }
+ })
 }
 // Keep online drops separate from the solo auto-pickup map. Only a private
 // receipt can add items, even when two players reach a pile together.
@@ -2529,7 +2625,7 @@ const arena={
   if(command==='Apple'||command==='Pie'){
    if(!this.profile().stock[command])return say('No '+command+' left.')
    if(hero.hp>=duel.maxHP)return say('Already at full health.')
-   say(command+' queued for the next round.')
+   if(this.bout)say(command+' queued for the next round.')
   }
   this.command=command
  },
@@ -2559,12 +2655,18 @@ const arena={
   if(this.stage==='locked')this.due=Math.min(this.due,this.next)
   if(this.bout&&this.active){
    if(old!==this.stage){
+    if(sharedWorld.serverNpcs){
+     sharedWorld.predicting=false
+     this.escapeTo=null
+     hero.waypoints=[]
+     delete hero.routePlan
+    }
     stop();duel.reset();resetTouch()
    }
    if(this.foe&&selectedPlayer!==this.foe)selectPlayer(this.foe)
    hero.hp=state.hp
    if(state.guard?.token===duel.shieldReady)duel.barrier=Math.min(duel.barrier,state.guard.hp)
-   if(this.stage==='locked'&&(!this.closing()||this.root>now||distance(hero,state)>3)){
+   if(!sharedWorld.serverNpcs&&this.stage==='locked'&&(!this.closing()||this.root>now||distance(hero,state)>3)){
     hero.x=state.x;hero.z=state.z
    }
   }
@@ -2609,8 +2711,10 @@ const arena={
   if(!target||!fx.kind)return
   if(fx.special==='Charge'){
    const {x,z}=actor.model.position
-   const gap=Math.hypot(actor.x-x,actor.z-z)
-   chargeDash(actor,gap<.5?[]:[{x:actor.x,z:actor.z}],280+85*Math.sqrt(gap),target)
+   // The combat event can arrive before the next position patch.
+   const end=fx.landing??{x:actor.x,z:actor.z}
+   const gap=Math.hypot(end.x-x,end.z-z)
+   chargeDash(actor,gap<.5?[]:[end],fx.duration??(280+85*Math.sqrt(gap)),target)
   }
   animate(actor,target,fx.kind,fx.damage,false,fx.absorbed,fx.second?'':fx.special,fx)
   if(fx.second)animate(actor,target,fx.kind,fx.second.damage,false,fx.second.absorbed,'Double Tap',fx)
@@ -2640,14 +2744,53 @@ const arena={
   const steps=route(hero,enemy,duel.reach,duel.reach===1?distance:rangeDistance,occupied)
   const next=steps?.[0]
   if(next&&!pvpSafe(next)){
-   const boundary=steps.findIndex(safe)
+   const boundary=steps.findIndex(pvpSafe)
    path=this.stage==='locked'?[next]:boundary<0?steps:steps.slice(0,boundary)
   }
  }
 }
 const sharedPiles=new Map()
 const sharedWorld={
+ progress(){return duel.progress()},
+ enterGuest({progress,hp}){
+  guestActive=true
+  hero.life=0
+  this.guest={progress:duel.progress(),x:hero.x,z:hero.z,hp:hero.hp,ground:duel.ground,
+   abilityReady:duel.abilityReady,shieldReady:duel.shieldReady}
+  for(const pile of duel.ground.values()){
+   lootLabels.get(pile)?.remove()
+   lootLabels.delete(pile)
+  }
+  duel.ground=new Map()
+  duel.abilityReady={'Steel sword':0,Bow:0,Staff:0}
+  duel.shieldReady=duel.barrier=0
+  duel.restoreProgress(JSON.parse(progress))
+  hero.hp=hp
+  stop()
+  refresh()
+ },
+ exitGuest(){
+  if(!this.guest)return
+  const {progress,x,z,hp,ground,abilityReady,shieldReady}=this.guest
+  duel.restoreProgress(JSON.parse(progress))
+  for(const pile of duel.ground.values()){
+   lootLabels.get(pile)?.remove()
+   lootLabels.delete(pile)
+  }
+  Object.assign(duel,{ground,abilityReady,shieldReady,barrier:0})
+  for(const pile of ground.values())showLoot(pile)
+  Object.assign(hero,{x,z,hp,dash:null})
+  delete hero.life
+  if(hero.fallAt!=null)resetPose(hero)
+  hero.model.position.set(x,.1,z)
+  this.rest=false
+  this.guest=null
+  guestActive=false
+  refresh()
+ },
+ strikes:playStrikes,
  position(state,accepted,revision,reconnects){
+  syncPlayerLife(hero,state)
   netTiming.reconnects=reconnects
   const now=performance.now()
   netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
@@ -2679,8 +2822,8 @@ const sharedWorld={
  },
  hits:[],due:Infinity,
  get shortcutPending(){return arena.command==='attack'&&!!arena.ability},
- hit(enemy,kind,damage){
-  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,
+ hit(enemy,kind,damage,special){
+  if(this.hits.length<6)this.hits.push({id:enemies.indexOf(enemy),life:enemy.life,kind,damage,...(this.serverNpcs?{special}:{}),
    ...(kind==='Bow'?{style:duel.bowMode,rocket:duel.launching}:{})})
  },
  following(){
@@ -2695,9 +2838,18 @@ const sharedWorld={
   const claim=this.claim,charge=this.charge
   this.charge=undefined
   this.claim=undefined
-  const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,swing:this.swing}:undefined
+  const follow=this.following()?{id:enemies.indexOf(bot),life:bot.life,x:bot.x,z:bot.z,...(this.swing?{swing:this.swing}:{}),...(this.serverNpcs?{flee:duel.escape>duel.clock,stunned:duel.stun>duel.clock}:{})}:undefined
   this.swing=undefined
-  return {pvp:arena.outgoing(),follow,claim,charge,hits:this.hits.length?this.hits.splice(0):undefined}
+  this.sentStyle=duel.style
+  const rest=this.rest;this.rest=false
+  return {...(rest?{rest}:{}),pvp:arena.outgoing(),follow,claim,charge,hits:this.hits.length?this.hits.splice(0):undefined}
+ },
+ combatDirty(){
+  return this.rest||arena.command||arena.sent!==JSON.stringify(arena.profile())||this.sentStyle!==duel.style
+ },
+ effect({id,fx,npc}){
+  const actor=npc!=null?enemies[npc]:id===arena.id?hero:visitors.get(id)
+  if(actor)arena.play(actor,fx)
  },
  battle(state){arena.apply(state)},
  settle({hits=[],loot}){
@@ -2717,7 +2869,7 @@ const sharedWorld={
  apply({npcs,drops},ack){
   if(!duel.shared){
    duel.reset()
-   this.solo=enemies.map(({x,z,hp,returns,spawn})=>({x,z,hp,returns,max:spawn.hp}))
+   this.solo=enemies.map(({x,z,hp,returns,spawn,life,fallAt,lastSwing,nextCast})=>({x,z,hp,returns,life,fallAt,lastSwing,nextCast,max:spawn.hp}))
    duel.shared=this
    say("Open PvP outside Alderford · Tap a player to attack. First loot pickup wins.")
   }
@@ -2730,6 +2882,10 @@ const sharedWorld={
    enemy.spawn.hp=hp
    enemy.returns=0
    enemy.bonus=0
+   if(n.hp&&(!enemy.hp||enemy.life!==n.life)){
+    delete enemy.fallAt
+    delete enemy.nextCast
+   }
    if(!n.hp){
     enemy.fallAt??=now
     this.due=Math.min(this.due,now+n.wait)
@@ -2771,13 +2927,19 @@ const sharedWorld={
    showLoot(pile)
   }
  },
- leave(){
-  if(!duel.shared)return
+ releaseMovement(){
+  if(!this.controlled)return
+  stop()
+  resetTouch()
   this.controlled=false
   this.predicting=false
   delete hero.waypoints
   delete hero.motionRevision
   delete hero.routePlan
+ },
+ leave(){
+  if(!duel.shared)return
+  this.releaseMovement()
   this.charge=undefined
   arena.leave()
   this.updateDrops([])

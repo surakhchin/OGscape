@@ -134,7 +134,7 @@ export function setPeerMotion(a,p){
  a.waypoints=next
  a.finalHeading=p.steps?undefined:p.heading
  // Reserve snapping for teleports. Catch up gradually after network jitter.
- if(gap>10&&p.fx?.special!=='Charge'){
+ if(gap>10&&!a.dash&&p.fx?.special!=='Charge'){
   pos.x=p.x
   pos.z=p.z
  }
