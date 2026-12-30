@@ -44,11 +44,13 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
   let lease:Awaited<ReturnType<typeof reserveGuest>>|undefined
   let lastProgress:string|undefined
   let saveError=''
+  let submitted=0
   function save(){
     if(!room||lastProgress===undefined)return
     const raw=world.progress()
     if(raw!==lastProgress){
       room.send('progress',raw)
+      submitted++
       lastProgress=raw
     }
   }
@@ -91,12 +93,21 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       active.onLeave(() => {
         if (room === active) disconnected(saveError||'Disconnected')
       })
+      submitted=0
+      let server=''
+      let checkpoint:{revision:number,accepted:number,x:number,z:number,hp:number}|undefined
+      active.onMessage('saved',data=>{
+        if(room!==active)return
+        checkpoint=data
+        if(saveError==='Guest save failed')saveError=''
+      })
       let ready = false
       let saveAt=0
       active.onMessage('saveError', message=>{if(room===active)saveError=message})
       active.onMessage('character',data=>{
         if(room!==active)return
         world.serverNpcs=true
+        server=data.bootId?'Server '+data.bootId+' · '+(data.loaded===null?'New guest':'Loaded #'+data.loaded):''
         world.enterGuest(data)
         lastProgress=world.progress()
       })
@@ -166,7 +177,10 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
           if (id !== active.sessionId) peers.push({ id, life:p.life, pvp:true,kit:p.kit,hp:p.hp,max:p.max,level:p.level,dueling:p.dueling,name:p.name, x:p.x, z:p.z, preview:p.preview, heading:p.heading, revision })
         })
         render(peers)
-        badge.textContent = saveError||'7F.3 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\nShared combat · 20 Hz'
+        const saved=checkpoint&&checkpoint.accepted===submitted&&checkpoint.x===self.x&&
+          checkpoint.z===self.z&&checkpoint.hp===self.hp&&!self.preview
+        const detail=server?server+' · '+(saved?'Saved #'+checkpoint!.revision:'Saving…'):'Shared combat · 20 Hz'
+        badge.textContent = saveError||'7F.4 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\n'+detail
       })
       status('Leave multiplayer', true)
     } catch (error) {

@@ -30,22 +30,30 @@ export class Guest {
     let saved
     try{saved=JSON.parse(readFileSync(this.file,'utf8'))}
     catch(e){if(e.code!=='ENOENT')throw e}
+    if(saved!==undefined&&(!saved||typeof saved.name!=='string'||!Number.isInteger(saved.hp)||
+        !Number.isInteger(saved.x)||!Number.isInteger(saved.z)))throw Error('Invalid guest record')
+    this.revision=Number.isSafeInteger(saved?.revision)?saved.revision:0
+    this.accepted=0
     this.character=normalize(saved?saved.progress:seed)
     this.name=saved?.name??'Guest '+randomUUID().slice(0,6)
     this.spawn=saved
+    if(this.revision)this.last=saved
     active.add(this.key)
   }
   update(raw){
     this.character=normalize(raw)
+    this.accepted++
   }
   save(p){
     // A disconnect during the fall must resume at spawn, never at zero HP.
     const location=p.hp?{x:p.x,z:p.z,hp:p.hp}:{x:-5,z:0,hp:p.max}
-    const data=JSON.stringify({name:this.name,...location,progress:this.character.progress})
-    if(data===this.last)return
+    const data={name:this.name,...location,progress:this.character.progress}
+    if(this.last?.progress===data.progress&&this.last.x===data.x&&this.last.z===data.z&&this.last.hp===data.hp)return
+    const revision=this.revision+1
     const temp=new URL(this.key+'.tmp',dir)
-    writeFileSync(temp,data,{mode:0o600})
+    writeFileSync(temp,JSON.stringify({...data,revision}),{mode:0o600,flush:true})
     renameSync(temp,this.file)
+    this.revision=revision
     this.last=data
   }
   close(){active.delete(this.key)}

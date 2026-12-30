@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Guest } from './Guests.mjs'
 import { Combat } from './Combat.mjs'
 import { Room, type Client } from '@colyseus/core'
@@ -47,6 +48,8 @@ class World extends Schema {
 }
 defineTypes(World, { tick: 'uint32', players: { map: Player } })
 
+// A room can change without a process restart.
+const bootId=randomUUID().slice(0,6)
 const step = 50
 const ticksPerTile = 200 / step
 const spawns = [-5, -3, -7, -9]
@@ -55,9 +58,15 @@ export class Alderford extends Room<{ state: World }> {
   private guests=new Map<string,Guest>()
   private save(client:Client){
     const p=this.state.players.get(client.sessionId)
-    if(!p)return
-    try{this.guests.get(client.sessionId)?.save(p)}
-    catch{client.send('saveError','Guest save failed')}
+    const guest=this.guests.get(client.sessionId)
+    if(!p||!guest)return
+    try{
+      guest.save(p)
+      client.send('saved',{revision:guest.revision,accepted:guest.accepted,x:p.x,z:p.z,hp:p.hp})
+    }catch{
+      console.error('Guest checkpoint failed')
+      client.send('saveError','Guest save failed')
+    }
   }
   private combat = new Combat(this)
   private encounters = new Encounters(this.combat)
@@ -123,8 +132,9 @@ export class Alderford extends Room<{ state: World }> {
         const guest=new Guest(data?.token,data?.seed)
         this.guests.set(id,guest)
         const p=this.spawn(client,guest)
+        const loaded=guest.spawn ? guest.revision : null
         guest.save(p)
-        client.send('character',{progress:guest.character.progress,hp:p.hp})
+        client.send('character',{progress:guest.character.progress,hp:p.hp,bootId,loaded,revision:guest.revision})
         client.send('scene',this.encounters.snapshot(id,p,this.state.tick*step))
       }catch{
         client.send('saveError','Guest unavailable or already online')
@@ -181,6 +191,16 @@ export class Alderford extends Room<{ state: World }> {
     }
     this.state.players.set(client.sessionId, player)
     return player
+  }
+
+  onBeforeShutdown(){
+    // Flush the latest received state before Colyseus disconnects sockets.
+    for(const [id,guest] of this.guests){
+      const p=this.state.players.get(id)
+      try{if(p)guest.save(p)}
+      catch{console.error('Guest checkpoint failed during shutdown')}
+    }
+    super.onBeforeShutdown()
   }
 
   onLeave(client: Client) {
