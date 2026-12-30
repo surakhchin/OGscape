@@ -2760,7 +2760,7 @@ const sharedWorld={
  useSolo(){
   if(!saving||localStorage.getItem(saveKey)!==lastSave)return false
   const synced=localStorage.getItem(linkKey)
-  if(synced===null)return ui('crossSource').value==='solo'
+  if(synced===null)return true
   return synced!==duel.progress()
  },
  progress(){return duel.progress()},
@@ -3007,12 +3007,8 @@ function createPortal(){
   resetTouch()
   ui('crossQuestion').textContent='Are you sure you want to go to '+(online?'single player':'multiplayer')+'?'
   input.value=displayName
-  input.disabled=ui('crossName').hidden=online
+  input.disabled=ui('crossName').hidden=online||!!displayName
   input.setCustomValidity('')
-  ui('crossChoice').hidden=true
-  try{
-   ui('crossChoice').hidden=online||!localStorage.getItem('ogscape.guest.v1.0')||localStorage.getItem(linkKey)!==null
-  }catch{}
   tag.showModal()
   if(!local){tag.style.left='50%';tag.style.top=(innerHeight+tag.offsetHeight)/2+'px'}
   else position()
@@ -3024,15 +3020,15 @@ function createPortal(){
  ui('crossForm').onsubmit=e=>{
   e.preventDefault()
   if(transition)return
-  if(!online){
+  if(!input.disabled){
    if(!cleanName(input.value)){
     input.setCustomValidity('Enter a display name using letters or numbers.')
     return input.reportValidity()
    }
    nameInput.value=input.value
    nameInput.onchange()
-   saveProgress()
   }
+  if(!online)saveProgress()
   tag.close()
   if(nearOnly&&!near())return say('Move closer to the portal.','warning')
   transition=true

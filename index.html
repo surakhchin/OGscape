@@ -293,7 +293,6 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 #crossing::backdrop{background:#07181830}
 #crossing label{font:13px system-ui;color:#ace9db}
 #crossing label:not([hidden]){display:block;margin:9px 0}
-#crossing select{width:100%;font-size:16px;margin-top:4px}
 #crossing .answers{position:static;display:flex;gap:8px;padding:0;margin-top:12px;background:none;border:0;box-shadow:none;pointer-events:auto;width:auto;transform:none}
 #crossing button{flex:1;min-height:40px}
 #crossing button[type=submit]{background:#e5c17a;color:#142523}
@@ -321,9 +320,6 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
  <form id="crossForm">
   <div id="crossQuestion"></div>
   <label id="crossName">Display name<input id="portalName" maxlength="16" autocomplete="off" required></label>
-  <label id="crossChoice">Choose one character for both worlds
-   <select id="crossSource"><option value="solo">Use my solo character</option><option value="server">Use my online character</option></select>
-  </label>
   <div class="answers"><button type="submit">Yes</button><button type="button" id="crossNo">No</button></div>
  </form>
 </dialog>
