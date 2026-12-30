@@ -174,7 +174,9 @@ export function advancePeer(a,dt){
 
 // Pushes and acknowledgements can arrive out of order. Only acknowledgements
 // release the next send, and only newer snapshots change the scene.
-export function multiplayer(hero, render, status, connect=()=>new WebSocket('wss://c5o9dljre5.execute-api.us-east-2.amazonaws.com/prod'),getPath=()=>[],appearance=()=>null,measure=()=>{},world){
+export function multiplayer(hero, render, status, connect,getPath=()=>[],appearance=()=>null,measure=()=>{},world){
+ // Standalone Play.html has no Colyseus bundle. Legacy transport is injection-only.
+ if(!connect)return {offline:true,suspend(){},resume(){},hide(){},speak(){return 'local'}}
  let pendingChat, nextChat=0, socket, timer, enabled=false, retries=0
  // Keep the scene through a brief transport interruption. A fresh roster
  // always wins, including an empty one. Failed retries never extend the hold.

@@ -1544,6 +1544,7 @@ function pick(e){
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
+ if(obj?.kind==='portal')return portal.tag.textContent
  if(obj?.peerId)return (pvpSafe(hero)||pvpSafe(obj)?'Protected · ':'Attack · ')+obj.name
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
@@ -1847,6 +1848,7 @@ function previewWalk(){
  sharedWorld.predicting=true
 }
 function walkTo(goal,tree=null){
+ if(tree?.kind==='portal')return portal.tag.click()
  if(guestActive&&hero.fallAt!=null)return
  if(!tree&&!interactionTarget&&!arena.active&&!duel.action&&!duel.locked&&path.length&&!distance(path.at(-1),goal))return
  arena.clearFocus()
@@ -2882,10 +2884,8 @@ const sharedWorld={
    enemy.spawn.hp=hp
    enemy.returns=0
    enemy.bonus=0
-   if(n.hp&&(!enemy.hp||enemy.life!==n.life)){
-    delete enemy.fallAt
-    delete enemy.nextCast
-   }
+   const revived=n.hp&&(!enemy.hp||enemy.life!==n.life)
+   if(revived)delete enemy.nextCast
    if(!n.hp){
     enemy.fallAt??=now
     this.due=Math.min(this.due,now+n.wait)
@@ -2902,12 +2902,13 @@ const sharedWorld={
     face(enemy,n.swing)
    }
    // Other players can push a snapshot while our pathfinder is between sends.
-   if(!ack&&n.aggro&&enemy.aggro&&n.life===enemy.life){
+   if(!revived&&!ack&&n.aggro&&enemy.aggro&&n.life===enemy.life){
     enemy.hp=n.hp
     return
    }
    if(n.x!==enemy.x||n.z!==enemy.z)face(enemy,n)
    Object.assign(enemy,{x:n.x,z:n.z,serverX:n.x,serverZ:n.z,hp:n.hp,life:n.life,aggro:n.aggro})
+   if(revived)resetPose(enemy)
   })
   this.updateDrops(drops,now)
  },
@@ -2952,16 +2953,75 @@ const sharedWorld={
   enemies.forEach((e,i)=>{
    const {max,...saved}=this.solo[i]
    Object.assign(e,saved,{aggro:false})
+   if(saved.hp)resetPose(e)
    e.spawn.hp=max
    duel.scaleEnemy(e)
   })
  }
 }
 const netTiming={since:performance.now(),frames:0}
+function createPortal(){
+ const gate={kind:'portal',x:-4,z:-3,parts:[]}
+ const arch=new T.Group()
+ arch.position.set(gate.x,1.36,gate.z)
+ scene.add(arch)
+ const tag=gate.tag=document.createElement('button')
+ tag.className='siteLabel'
+ document.body.append(tag)
+ for(let i=0;i<16;i++){
+  const a=i*Math.PI/8
+  const block=shape(-1.24*Math.sin(a),1.24*Math.cos(a),0,.47,.32,.44,
+   i%4===0?0xc59143:i%2?0x535467:0x393c50,arch)
+  block.rotation.z=a
+  interactive(gate,block)
+ }
+ interactive(gate,shape(0,-1.21,0,2.24,.32,1,0x464455,arch))
+ const glow=new T.MeshBasicMaterial()
+ arch.add(new T.Mesh(new T.TorusGeometry(1.07,.065,6,40),glow))
+ const canvas=document.createElement('canvas')
+ canvas.width=canvas.height=256
+ const ctx=canvas.getContext('2d')
+ ctx.translate(128,128)
+ const mist=ctx.createRadialGradient(0,0,0,0,0,128)
+ mist.addColorStop(0,'#13132c')
+ mist.addColorStop(.72,'#7465a9')
+ mist.addColorStop(1,'#ffffff')
+ ctx.fillStyle=mist
+ ctx.fillRect(-128,-128,256,256)
+ for(let i=0;i<9;i++){
+  ctx.rotate(2*Math.PI/9)
+  ctx.beginPath()
+  ctx.moveTo(12,0)
+  ctx.bezierCurveTo(83,0,84,87,0,126)
+  ctx.quadraticCurveTo(97,36,12,0)
+  ctx.fillStyle='#ffffff55'
+  ctx.fill()
+ }
+ const map=new T.CanvasTexture(canvas)
+ map.colorSpace=T.SRGBColorSpace
+ const veil=interactive(gate,new T.Mesh(new T.CircleGeometry(1.08,40),
+  new T.MeshLambertMaterial({map,emissiveMap:map,side:T.DoubleSide})))
+ arch.add(veil)
+ gate.mode=(text,enabled)=>{
+  tag.textContent=text==='Cancel join'?text:enabled?'Single player':'Multiplayer'
+  glow.color.setHex(enabled?0xffcc67:0x65fff1)
+  tag.style.borderColor=tag.style.color='#'+glow.color.getHexString()
+  veil.material.color.copy(glow.color)
+ }
+ gate.mode('',false)
+ gate.draw=now=>{
+  veil.rotation.z=now*.00085
+  project(tag,arch.position,1.58)
+  tag.hidden=rangeDistance(hero,gate)>16||Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1
+ }
+ return gate
+}
 const onlineButton=ui('online')
+let portal
 const network=multiplayer(hero,showVisitors,(text,enabled)=>{
  talk.hidden=!enabled
  chatLine.placeholder=enabled?'Nearby chat · Everyone nearby can read this':'Enter to speak · Esc to cancel'
+ portal?.mode(text,enabled)
  onlineButton.textContent=text
  onlineButton.setAttribute('aria-pressed',String(enabled))
 },undefined,()=>path,publicAppearance,(ms,count)=>{
@@ -2975,7 +3035,11 @@ const network=multiplayer(hero,showVisitors,(text,enabled)=>{
   stats.textContent=''
  }
 },sharedWorld)
-onlineButton.onclick=()=>network.toggle()
+if(network.offline)onlineButton.hidden=true
+else{
+ portal=createPortal()
+ portal.tag.onclick=onlineButton.onclick=()=>network.toggle()
+}
 addEventListener('pagehide',network.suspend)
 addEventListener('pageshow',network.resume)
 document.addEventListener('visibilitychange',()=>document.hidden?network.hide():network.resume())
@@ -3023,6 +3087,7 @@ renderer.setAnimationLoop(()=>{
   }
  }
  project(ui('prayers'),pos,1.05)
+ portal?.draw(now)
  project(ui('vitals'),pos,2.36)
  if(!bubble.hidden)project(bubble,pos,3.1)
  for(const obj of marked){
