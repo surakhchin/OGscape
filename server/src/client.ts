@@ -3,6 +3,8 @@ import { Client, type Room } from '@colyseus/sdk'
 import type { Alderford } from './Alderford.js'
 export { setPeerMotion, advancePeer, previewRoute } from '../../multiplayer.js'
 
+// The Pages build pins the Render origin. Local and Render previews use their own host.
+declare const OGSCAPE_GAME_ORIGIN: string
 type State = Alderford['state']
 type Hero = { x: number, z: number, model: { position: { set(x:number,y:number,z:number):void } } }
 type Tile = { x:number, z:number }
@@ -32,7 +34,7 @@ const same = (a:Tile|null,b:Tile|null) => a?.x===b?.x && a?.z===b?.z
 
 export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(text:string,enabled:boolean)=>void,
   _connect:unknown, getPath:()=>Tile[], appearance:()=>{level:number,kit:string}, _measure:unknown, world:Movement) {
-  const client = new Client(location.origin.replace(/^http/, 'ws'))
+  const client = new Client((OGSCAPE_GAME_ORIGIN || location.origin).replace(/^http/, 'ws'))
   const badge = document.getElementById('netStats')!
   const title = document.title
   let room: Room<any,State> | undefined
@@ -145,7 +147,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
           hero.x = self.x
           hero.z = self.z
           hero.model.position.set(self.x, .1, self.z)
-          document.title = self.name + ' · OGscape 7F.1'
+          document.title = self.name + ' · OGscape 7F.3'
           spawned = true
           frame = requestAnimationFrame(flush)
         }
@@ -164,7 +166,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
           if (id !== active.sessionId) peers.push({ id, life:p.life, pvp:true,kit:p.kit,hp:p.hp,max:p.max,level:p.level,dueling:p.dueling,name:p.name, x:p.x, z:p.z, preview:p.preview, heading:p.heading, revision })
         })
         render(peers)
-        badge.textContent = saveError||'7F.1 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\nShared combat · 20 Hz'
+        badge.textContent = saveError||'7F.3 · ' + self.name + ' · ' + state.players.size + ' online\nRoom ' + active.roomId + ' · Tick ' + state.tick + '\nShared combat · 20 Hz'
       })
       status('Leave multiplayer', true)
     } catch (error) {

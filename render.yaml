@@ -18,17 +18,19 @@ services:
       name: ogscape-guests
       mountPath: /var/data
       sizeGB: 1
-    # During the preview, this service also serves the Colyseus web client.
+    # Pages publishes UI-only changes. The Render preview refreshes on server deploys.
     buildFilter:
       paths:
-        - server/src/**
+        - server/src/Alderford.ts
+        - server/src/Encounters.ts
+        - server/src/Combat.mjs
+        - server/src/Guests.mjs
+        - server/src/index.ts
+        - server/src/build.mjs
+        - server/src/bundle.mjs
         - server/package*.json
         - server/tsconfig.json
         - backend/src/**
-        - game.js
-        - multiplayer.js
         - motion.js
         - world.js
-        - index.html
-        - Alderford.svg
         - render.yaml

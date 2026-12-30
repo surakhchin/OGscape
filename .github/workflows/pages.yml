@@ -8,6 +8,11 @@ on:
       - "!backend/**"
       - "!server/**"
       - "!render.yaml"
+      - "server/src/client.ts"
+      - "server/src/guest.ts"
+      - "server/src/bundle.mjs"
+      - "server/src/pages.mjs"
+      - "server/package*.json"
       - "backend/src/rules.mjs"
       - "!.github/workflows/backend.yml"
   workflow_dispatch:
@@ -30,12 +35,9 @@ jobs:
         with:
           node-version: 22
       - run: npm test
-      - name: Build the game at the site root
-        run: |
-          node build.js
-          mkdir _site
-          cp Play.html _site/index.html
-          cp Alderford.svg _site/
+      - run: npm ci --prefix server
+      - name: Build Colyseus client for GitHub Pages
+        run: node server/src/pages.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
