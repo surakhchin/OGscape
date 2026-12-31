@@ -11,6 +11,7 @@ type Tile = { x:number, z:number }
 type Motion = Tile & { preview:string, heading:number }
 type Peer = Motion & { life:number, pvp:boolean,kit:string,hp:number,max:number,level:number,dueling:boolean, id:string, name:string, revision:number }
 type Movement = {
+  portalDenied():void
   position(state: Motion & {life:number,hp:number,goal:Tile|null}, accepted:boolean, revision:number, reconnects:number):void
   serverNpcs?:boolean
   progress():string
@@ -144,6 +145,7 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
       submitted=0
       let server=''
       let checkpoint:{revision:number,accepted:number,x:number,z:number,hp:number}|undefined
+      active.onMessage('portalDenied',()=>{if(room===active)world.portalDenied()})
       active.onMessage('saved',data=>{
         if(room!==active)return
         checkpoint=data
@@ -272,5 +274,9 @@ export function multiplayer(hero: Hero, render: (players:Peer[])=>void, status:(
     if (enabled) void join()
     else { suspend(); disconnected('') }
   }
-  return { toggle, rename(name:string){room?.send("rename",name)}, suspend, hide:save, resume(){ if (enabled && !room && timeout===undefined) void join() }, speak(){ return 'local' } }
+  return { toggle, townPortal(life:number){
+    if(!room||recovering)return false
+    room.send('townPortal',life)
+    return true
+  }, rename(name:string){room?.send("rename",name)}, suspend, hide:save, resume(){ if (enabled && !room && timeout===undefined) void join() }, speak(){ return 'local' } }
 }

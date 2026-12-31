@@ -1,6 +1,6 @@
 import {multiplayer,setPeerMotion,advancePeer,previewRoute} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
-import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,cityServices,cityHouses,cityLights,parkTrees,parkBenches,cityTowers,northPines,outposts,northernSites,pastureRails,crossings,riverLine,ramparts,wallTiles,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
+import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,townGates,townExit,cityServices,cityHouses,cityLights,parkTrees,parkBenches,cityTowers,northPines,outposts,northernSites,pastureRails,crossings,riverLine,ramparts,wallTiles,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
 const ui=id=>document.getElementById(id)
 // A steering finger stays down while a separate finger taps the HUD.
 // Track only that tap, ignoring motion and release of the steering finger.
@@ -1705,6 +1705,7 @@ function pick(e){
  return {hit,goal:hit||{x:Math.round(point.x),z:Math.round(point.z)}}
 }
 function verb(obj){
+ if(obj?.kind==='townPortal')return obj.title
  if(obj?.kind==='portal')return 'Use portal'
  if(obj?.peerId)return (pvpSafe(hero)||pvpSafe(obj)?'Protected · ':'Attack · ')+obj.name
  if(obj?.kind==='work')return obj.title
@@ -1872,7 +1873,7 @@ icons.push(icons[0],icons[9],icons[21],icons[9],icons[0],icons[10],icons[7],
  icons[7],icons[0],icons[7],icons[7],icons[15],icons[4],icons[10])
 const roads=cityRoads.map(([x,z,u,v])=>'M'+x+' '+z+'L'+u+' '+v).join('')+'M-65 -84H39M-65 -84V-58M-39 -84V-58M-13 -96V-58M13 -84V-58M39 -84V-58M-65 -58H39M-65 -33H39M-70 0H44M-39 33H13M-65 -58V0M39 -58V0M-39 -58V33M-13 -58V33M13 -58V33'
 // Shared map overlay in world units. The atlas scales the same paths as the radar.
-const townOverlay='<circle cx="-13" cy="-136" r="2" fill="#60d4e3" stroke="#f3dbad" stroke-width=".5"/><path d="M'+riverLine.map(point=>point.join(' ')).join('L')+'" fill="none" stroke="#32657a" stroke-width="3" stroke-linejoin="round"/>'+
+const townOverlay=townGates.map(g=>'<circle cx="'+g.x+'" cy="'+g.z+'" r="1.1" fill="#be77eb" stroke="#432549" stroke-width=".35"/>').join('')+'<circle cx="-13" cy="-136" r="2" fill="#60d4e3" stroke="#f3dbad" stroke-width=".5"/><path d="M'+riverLine.map(point=>point.join(' ')).join('L')+'" fill="none" stroke="#32657a" stroke-width="3" stroke-linejoin="round"/>'+
  '<path d="'+ramparts.map(([x,z,u,v])=>'M'+x+' '+z+'L'+u+' '+v).join('')+'" fill="none" stroke="#d0c7af" stroke-width="1" stroke-linecap="square"/>'
 function drawAtlas(){
  let art='<rect y="-1014" width="1300" height="1734" rx="12" fill="#204954"/>'
@@ -2025,6 +2026,8 @@ function previewWalk(){
  sharedWorld.predicting=true
 }
 function walkTo(goal,tree=null){
+ if(crossingTown)return
+ if(tree?.kind==='townPortal')return travelTown(tree)
  if(tree?.kind==='portal')return portal.ask(true)
  if(guestActive&&hero.fallAt!=null)return
  if(!tree&&!interactionTarget&&!arena.active&&!duel.action&&!duel.locked&&path.length&&!distance(path.at(-1),goal))return
@@ -2934,7 +2937,9 @@ const arena={
 const sharedPiles=new Map()
 const linkKey=saveKey+'.lastOnline'
 const sharedWorld={
+ portalDenied(){finishTravel('Travel unavailable. Move closer or finish combat.')},
  connectionLost(lost){
+  if(lost)finishTravel()
   this.recovering=lost
   ui('reconnecting').hidden=!lost
   keys.clear()
@@ -3007,6 +3012,7 @@ const sharedWorld={
  strikes:playStrikes,
  position(state,accepted,revision,reconnects){
   syncPlayerLife(hero,state)
+  if(crossingTown?.online&&(!state.hp||!distance(state,crossingTown.dest)))finishTravel()
   netTiming.reconnects=reconnects
   const now=performance.now()
   netTiming.mode=typeof state.preview==='string'?'Route preview':'Snapshots'
@@ -3174,11 +3180,96 @@ const sharedWorld={
  }
 }
 const netTiming={since:performance.now(),frames:0}
-function createPortal(){
- const gate={kind:'portal',x:-4,z:-3,parts:[]}
+function portalArch(gate){
  const arch=new T.Group()
  arch.position.set(gate.x,1.36,gate.z)
  scene.add(arch)
+ for(let i=0;i<16;i++){
+  const a=i*Math.PI/8
+  const block=shape(-1.24*Math.sin(a),1.24*Math.cos(a),0,.47,.32,.44,
+   i%4===0?0xc59143:i%2?0x535467:0x393c50,arch)
+  block.rotation.z=a
+  interactive(gate,block)
+ }
+ interactive(gate,shape(0,-1.21,0,2.24,.32,1,0x464455,arch))
+ const glow=new T.MeshBasicMaterial()
+ arch.add(new T.Mesh(new T.TorusGeometry(1.07,.065,6,40),glow))
+ const canvas=document.createElement('canvas')
+ canvas.width=canvas.height=256
+ const ctx=canvas.getContext('2d')
+ ctx.translate(128,128)
+ const mist=ctx.createRadialGradient(0,0,0,0,0,128)
+ mist.addColorStop(0,'#13132c')
+ mist.addColorStop(.72,'#7465a9')
+ mist.addColorStop(1,'#ffffff')
+ ctx.fillStyle=mist
+ ctx.fillRect(-128,-128,256,256)
+ for(let i=0;i<9;i++){
+  ctx.rotate(2*Math.PI/9)
+  ctx.beginPath()
+  ctx.moveTo(12,0)
+  ctx.bezierCurveTo(83,0,84,87,0,126)
+  ctx.quadraticCurveTo(97,36,12,0)
+  ctx.fillStyle='#ffffff55'
+  ctx.fill()
+ }
+ const map=new T.CanvasTexture(canvas)
+ map.colorSpace=T.SRGBColorSpace
+ const veil=interactive(gate,new T.Mesh(new T.CircleGeometry(1.08,40),
+  new T.MeshLambertMaterial({map,emissiveMap:map,side:T.DoubleSide})))
+ arch.add(veil)
+ return {arch,glow,veil}
+}
+let crossingTown=null
+function finishTravel(message){
+ if(!crossingTown)return
+ clearTimeout(crossingTown.timer)
+ crossingTown=null
+ ui('worldFade').classList.remove('active')
+ if(message)say(message,'warning')
+}
+function canTravel(){
+ return hero.hp>0&&hero.fallAt==null&&!hero.dash&&!duel.locked&&!arena.active&&
+  !sharedWorld.recovering&&!(arena.root>performance.now())
+}
+function travelTown(gate){
+ const fade=ui('worldFade')
+ if(crossingTown||fade.classList.contains('active')||ui('crossing').open)return
+ if(rangeDistance(hero,gate)>4)return say('Move closer to the town portal.','warning')
+ if(!canTravel())return say('Finish combat before using the portal.','warning')
+ const dest=townExit(hero)
+ if(!dest)return
+ stop()
+ resetTouch()
+ keys.clear()
+ showSettings(false)
+ ui('travel').open=false
+ const trip=crossingTown={dest,online:guestActive}
+ fade.classList.add('active')
+ trip.timer=setTimeout(()=>{
+  if(!canTravel()||guestActive!==trip.online||rangeDistance(hero,gate)>4)return finishTravel('Travel interrupted.')
+  if(guestActive){
+   trip.timer=setTimeout(()=>finishTravel('No travel confirmation. Check your connection.'),4500)
+   if(!network.townPortal(hero.life))finishTravel('Waiting for the server.')
+   return
+  }
+  Object.assign(hero,dest)
+  hero.model.position.set(dest.x,.1,dest.z)
+  delete hero.waypoints
+  delete hero.routePlan
+  finishTravel()
+ },270)
+}
+const townPortals=townGates.map((point,i)=>{
+ const gate={...point,kind:'townPortal',title:'Travel to '+townGates[1-i].name,parts:[]}
+ const {veil,glow}=portalArch(gate)
+ glow.color.setHex(0xd999ff)
+ veil.material.color.copy(glow.color)
+ return veil
+})
+function createPortal(){
+ const gate={kind:'portal',x:-4,z:-3,parts:[]}
+ const {arch,glow,veil}=portalArch(gate)
  const tag=ui('crossing'),input=ui('portalName'),fade=ui('worldFade')
  let online=false,joining=false,nearOnly=false,transition=false
  const near=()=>rangeDistance(hero,gate)<=4||Math.abs(hero.x)<=2&&Math.abs(hero.z)<=1
@@ -3189,6 +3280,7 @@ function createPortal(){
   tag.style.top=Math.max(tag.offsetHeight+6,Math.min(innerHeight-6,(1-v.y)*innerHeight/2))+'px'
  }
  gate.ask=local=>{
+  if(crossingTown)return
   if(tag.open)return
   if(joining)return network.toggle()
   if(transition)return
@@ -3227,40 +3319,6 @@ function createPortal(){
   fade.classList.add('active')
   setTimeout(()=>network.toggle(),270)
  }
- for(let i=0;i<16;i++){
-  const a=i*Math.PI/8
-  const block=shape(-1.24*Math.sin(a),1.24*Math.cos(a),0,.47,.32,.44,
-   i%4===0?0xc59143:i%2?0x535467:0x393c50,arch)
-  block.rotation.z=a
-  interactive(gate,block)
- }
- interactive(gate,shape(0,-1.21,0,2.24,.32,1,0x464455,arch))
- const glow=new T.MeshBasicMaterial()
- arch.add(new T.Mesh(new T.TorusGeometry(1.07,.065,6,40),glow))
- const canvas=document.createElement('canvas')
- canvas.width=canvas.height=256
- const ctx=canvas.getContext('2d')
- ctx.translate(128,128)
- const mist=ctx.createRadialGradient(0,0,0,0,0,128)
- mist.addColorStop(0,'#13132c')
- mist.addColorStop(.72,'#7465a9')
- mist.addColorStop(1,'#ffffff')
- ctx.fillStyle=mist
- ctx.fillRect(-128,-128,256,256)
- for(let i=0;i<9;i++){
-  ctx.rotate(2*Math.PI/9)
-  ctx.beginPath()
-  ctx.moveTo(12,0)
-  ctx.bezierCurveTo(83,0,84,87,0,126)
-  ctx.quadraticCurveTo(97,36,12,0)
-  ctx.fillStyle='#ffffff55'
-  ctx.fill()
- }
- const map=new T.CanvasTexture(canvas)
- map.colorSpace=T.SRGBColorSpace
- const veil=interactive(gate,new T.Mesh(new T.CircleGeometry(1.08,40),
-  new T.MeshLambertMaterial({map,emissiveMap:map,side:T.DoubleSide})))
- arch.add(veil)
  gate.mode=(text,enabled,message)=>{
   joining=text==='Cancel join'
   online=enabled&&!joining
@@ -3360,6 +3418,7 @@ renderer.setAnimationLoop(()=>{
   }
  }
  project(ui('prayers'),pos,1.05)
+ for(const veil of townPortals)veil.rotation.z=-now*.00085
  portal?.draw(now)
  project(ui('vitals'),pos,2.36)
  if(!bubble.hidden)project(bubble,pos,3.1)

@@ -65,6 +65,17 @@ export const northernSites=[
 ]
 for(const x of [-20,-19,-18,-17,-9,-8,-7,-6])northernSites.push(['Grain',x,-88])
 export const pastureRails=[[4,-90],[17,-90],[4,-79],[17,-79]]
+// The client requests a crossing. Only the current position selects the exit.
+export const townGates=[
+ {x:-21,z:-3,name:'Alderford'},
+ {x:-17,z:-139,name:'Highmere Square'}
+]
+export function townExit(player){
+ const index=townGates.findIndex(g=>rangeDistance(player,g)<=4)
+ if(index<0)return null
+ const {x,z}=townGates[1-index]
+ return {x,z:z+2}
+}
 // Highmere. Public counters face the road so visitors can use them from outside.
 export const cityServices=[
  [-65,-141,'storage','Highmere West Bank'],[39,-115,'storage','Highmere South Bank'],

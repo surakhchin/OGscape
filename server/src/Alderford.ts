@@ -5,7 +5,7 @@ import { Combat } from './Combat.mjs'
 import { Room, type Client } from '@colyseus/core'
 import { Schema, MapSchema, defineTypes } from '@colyseus/schema'
 
-import { route, open, key, distance } from '../../backend/src/rules.mjs'
+import { townExit, route, open, key, distance } from '../../backend/src/rules.mjs'
 import { Encounters, type Action } from './Encounters.js'
 
 type Tile = { x:number, z:number }
@@ -132,6 +132,20 @@ export class Alderford extends Room<{ state: World }> {
       this.combat.send(this.combat.fighters.get(id))
       client.send('resumed',{scene:this.encounters.snapshot(id,p,this.state.tick*step),
         accepted:this.guests.get(id)!.accepted})
+    })
+    this.onMessage('townPortal',(client,life)=>{
+      const id=client.sessionId
+      const p=this.state.players.get(id)
+      const dest=p&&townExit(p)
+      if(!p||p.life!==life||this.recovering.has(id)||this.combat.frozen(id)||!dest||
+         !open(dest.x,dest.z)||this.encounters.obstacles().has(key(dest.x,dest.z))){
+        client.send('portalDenied',null)
+        return
+      }
+      this.combat.stop(this.combat.fighters.get(id))
+      this.encounters.leave(id)
+      Object.assign(p,dest,{heading:0,nextStep:this.state.tick+ticksPerTile})
+      this.publish()
     })
     this.onMessage('walk', (client, move:Move) => {
       const id = client.sessionId
