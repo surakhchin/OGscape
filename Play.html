@@ -381,7 +381,31 @@ const lands=[
  ['Deepforge',-65,-33,0x737572,'Iron · Silver · Forge',false],
  ['Cinderpeak',39,-33,0x834638,'Dragon · Scales',false]
 ].map(([name,x,z,color,detail,sanctuary])=>({name,x,z,color,detail,sanctuary,depth:z?23:37}))
-const crossings=[-33,0,33].map(z=>({x:0,z,vertical:false}))
+// Shared centerlines in tile coordinates. Rasterize water only once for pathfinding.
+const riverLine=[[0,-46],[0,7],[.25,8.5],[1,10],[2.5,11.2],[4,11.8],
+ [6,12],[20,12],[22,12.35],[23.5,13],[25,14.5],[26,16.5],[26.5,19],[26.5,21]]
+const crossings=[{x:0,z:-33,vertical:false},{x:0,z:0,vertical:false},{x:13,z:12,vertical:true}]
+const riverBlocks=new Set()
+for(let i=1;i<riverLine.length;i++){
+ const [a,b]=riverLine[i-1],[x,z]=riverLine[i],dx=x-a,dz=z-b
+ for(let u=Math.floor(a)-1;u<=x+1.5;u++)for(let v=Math.floor(b)-1;v<=z+1.5;v++){
+  const t=Math.max(0,Math.min(1,((u-a)*dx+(v-b)*dz)/(dx*dx+dz*dz)))
+  if(Math.hypot(u-a-t*dx,v-b-t*dz)<=1.5)riverBlocks.add(key(u,v))
+ }
+}
+for(const c of crossings)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)riverBlocks.delete(key(c.x+i,c.z+j))
+
+// Each run includes its endpoints. Three-tile gaps line up with the roads.
+const ramparts=[
+ [-25,-7,-15,-7],[-11,-7,-2,-7],[-25,-7,-25,-2],[-25,2,-25,19],
+ [-2,-7,-2,-2],[-2,2,-2,15],[-25,19,-15,19],[-11,19,0,19],
+ [0,19,0,31],[0,35,0,44],[-2,15,11,15],[15,15,22,15],
+ [22,15,22,17],[22,17,24,17],[24,17,24,44],[0,44,24,44]
+]
+const wallTiles=new Map()
+for(const [x,z,endX,endZ] of ramparts){
+ for(let i=x;i<=endX;i++)for(let j=z;j<=endZ;j++)wallTiles.set(key(i,j),[i,j])
+}
 function island({x,z}){
  if(x<=-52)return lands[z<=-20?11:9]
  if(x>=26)return lands[z<=-20?12:10]
@@ -394,7 +418,7 @@ const pvpSafe=p=>region(p)==='Alderford'
 const openPvp=(a,b)=>!pvpSafe(a)&&!pvpSafe(b)
 function open(x,z){
  if(blocked.has(key(x,z)))return false
- if(Math.abs(x)<=1)return crossings.some(c=>Math.abs(z-c.z)<=1)
+ if(wallTiles.has(key(x,z))||riverBlocks.has(key(x,z)))return false
  return (x>=-51&&x<=25&&Math.abs(z)<=44)||(x>=-76&&x<=50&&z>=-44&&z<=18)
 }
 const spawns=[
@@ -1948,17 +1972,97 @@ function meadow(x1,x2,z1,z2){
  field.position.set((x1+x2)/2,0,(z1+z2)/2)
  field.receiveShadow=true;scene.add(field)
 }
-meadow(-51.5,-1.5,-44.5,44.5)
-meadow(1.5,25.5,-44.5,44.5)
+meadow(-51.5,25.5,-44.5,44.5)
 meadow(-76.5,-51.5,-44.5,18.5)
 meadow(25.5,50.5,-44.5,18.5)
 for(const z of [-33,0,33]){
  const west=z<0?-65:z?-39:-70,east=z<0?39:z?13:44
+ if(z===33){shape((west+east)/2,.005,z,east-west,.017,2.4,0xd8b678);continue}
  shape((west-1.5)/2,.005,z,-1.5-west,.017,2.4,0xd8b678)
  shape((east+1.5)/2,.005,z,east-1.5,.017,2.4,0xd8b678)
 }
 for(const x of [-65,39])shape(x,.009,-16.5,2.4,.017,34,0xd8b678)
 for(const x of [-39,-13,13])shape(x,.009,0,2.4,.017,68,0xd8b678)
+// Offset the centerline along the bisector at each bend so the banks meet.
+function riverRibbon(radius,height,color){
+ const vertices=[],faces=[]
+ const normal=i=>{
+  const [x,z]=riverLine[i],[u,v]=riverLine[i+1]
+  return new T.Vector2(v-z,x-u).normalize()
+ }
+ riverLine.forEach(([x,z],i)=>{
+  const a=normal(Math.max(0,i-1)),b=normal(Math.min(i,riverLine.length-2))
+  const offset=a.clone().add(b).multiplyScalar(radius/(1+a.dot(b)))
+  const y=i===riverLine.length-1?-.16:height
+  for(const sign of [-1,1])vertices.push(x+sign*offset.x,y,z+sign*offset.y)
+  const n=i*2
+  if(i)faces.push(n-2,n,n-1,n-1,n,n+1)
+ })
+ const mesh=new T.BufferGeometry()
+ mesh.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ mesh.setIndex(faces)
+ mesh.computeVertexNormals()
+ const strip=new T.Mesh(mesh,new T.MeshLambertMaterial({color,side:T.DoubleSide}))
+ strip.receiveShadow=true
+ scene.add(strip)
+}
+riverRibbon(1.68,.021,0xbfa974)
+riverRibbon(1.51,.024,0x549e97)
+riverRibbon(1.29,.027,0x347f92)
+
+// Batch the masonry into one instanced draw, including the gatehouse details.
+function buildRamparts(){
+ const stones=[]
+ function block(x,y,z,w,h,d,color){
+  stones.push({x,y,z,w,h,d,color})
+ }
+ const towers=new Set()
+ for(const [x,z,u,v] of ramparts){
+  towers.add(key(x,z))
+  towers.add(key(u,v))
+ }
+ for(const [x,z] of wallTiles.values()){
+  const tower=towers.has(key(x,z))
+  const size=tower?1.25:.86,rows=tower?7:4
+  block(x,.16,z,size+.12,.32,size+.12,0x555762)
+  for(let i=0;i<rows;i++){
+   const tone=[0x929094,0xa49f98,0x858590,0x969498][Math.abs(7*x+3*z+5*i)%4]
+   block(x,.5+i*.4,z,size,.4,size,tone)
+  }
+  const top=.3+rows*.4
+  block(x,top,z,size+.13,.18,size+.13,0xc1b9aa)
+  if(tower){
+   for(const dx of [-.47,.47])for(const dz of [-.47,.47])
+    block(x+dx,top+.31,z+dz,.43,.45,.43,0xaaa89f)
+   for(const side of [-1,1]){
+    block(x+side*.63,2.14,z,.035,.65,.16,0x353847)
+    block(x,2.14,z+side*.63,.16,.65,.035,0x353847)
+   }
+  }else block(x,top+.26,z,.6,.37,.6,0xaaa89f)
+ }
+ for(const [x,z,alongZ] of [[-25,0,true],[-2,0,true],[-13,-7,false],[-13,19,false],[0,33,true],[13,15,false]]){
+  // A high lintel leaves the road and the player's sightline open.
+  const beam=(offset,y,length,h,depth,color)=>block(x+(alongZ?0:offset),y,z+(alongZ?offset:0),
+   alongZ?depth:length,h,alongZ?length:depth,color)
+  beam(0,2.92,3,.37,.8,0x696974)
+  beam(0,3.15,3,.14,.9,0xbeb5a4)
+  for(const side of [-1,1]){
+   beam(side*1.28,2.62,.42,.3,.79,0x918d86)
+   beam(side*1.39,2.39,.23,.18,.78,0xaba69a)
+  }
+  beam(0,2.95,.54,.59,.96,0xbc8b43)
+  beam(0,2.95,.3,.37,1,0x993f37)
+ }
+ const masonry=new T.InstancedMesh(cube,new T.MeshLambertMaterial(),stones.length)
+ const matrix=new T.Matrix4(),tint=new T.Color()
+ stones.forEach(({x,y,z,w,h,d,color},i)=>{
+  masonry.setMatrixAt(i,matrix.makeScale(w,h,d).setPosition(x,y,z))
+  masonry.setColorAt(i,tint.setHex(color))
+ })
+ masonry.castShadow=masonry.receiveShadow=true
+ scene.add(masonry)
+}
+buildRamparts()
 for(const {x,z,vertical} of crossings){
  const deck=new T.Group()
  scene.add(deck);deck.position.set(x,0,z)
@@ -2021,6 +2125,7 @@ function chest(x,z,kind){
 chest(-11,2,'market')
 for(const h of houses)chest(h.x+1,h.z-1,'storage')
 function tree(x,z,fruit){
+ if(x===21&&z===14)return // clear the bank beside the east rampart
  blocked.add(key(x,z))
  const obj={x,z,kind:fruit?'apple':'pine',parts:[],ready:0}
  interactive(obj,shape(x,.7,z,.33,1.4,.33,0x72472c,scene,limb))
@@ -2198,7 +2303,7 @@ for(let i=0;i<18;i++){
 }
 for(let i=0;i<460;i++){
  const x=rand()*48-24,z=rand()*36-18
- if(Math.abs(x)>2&&Math.abs(z)>1.6)shape(x,.06,z,.12,.16,.12,rand()<.25?0xffda73:0x608843,scene,cone)
+ if(Math.abs(x)>2&&Math.abs(z)>1.6&&open(Math.round(x),Math.round(z)))shape(x,.06,z,.12,.16,.12,rand()<.25?0xffda73:0x608843,scene,cone)
 }
 const sites=[]
 function site(job,x,z,title){
@@ -3483,12 +3588,16 @@ const icons=[
 icons.push('M-21 9L-8-19L5 9H-4V17H-12V9ZM2 6L13-15L24 6H17V14H10V6Z',
  'M-23 11H23V16H-23ZM-18 7V-9L0-19L18-9V7H11V-6H4V7H-4V-6H-11V7Z')
 icons.push('M-23 -16H23V-7L6 2V10H15V17H-15V10H-6V2L-23 -7Z','M0 -19L6 -7L26 -18L17 5L6 3L0 20L-6 3L-17 5L-26 -18L-6 -7Z')
+// Shared map overlay in world units. The atlas scales the same paths as the radar.
+const townOverlay='<path d="M'+riverLine.map(point=>point.join(' ')).join('L')+'" fill="none" stroke="#32657a" stroke-width="3" stroke-linejoin="round"/>'+
+ '<path d="'+ramparts.map(([x,z,u,v])=>'M'+x+' '+z+'L'+u+' '+v).join('')+'" fill="none" stroke="#d0c7af" stroke-width="1" stroke-linecap="square"/>'
 function drawAtlas(){
  let art='<rect width="1300" height="720" rx="12" fill="#204954"/>'
  art+='<defs><linearGradient id="plain"><stop stop-color="#618451"/><stop offset=".4" stop-color="#94a65d"/><stop offset=".72" stop-color="#77964d"/><stop offset="1" stop-color="#bd9856"/></linearGradient><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#776387" stop-opacity=".55"/><stop offset=".42" stop-color="#918b52" stop-opacity="0"/><stop offset="1" stop-color="#337573" stop-opacity=".5"/></linearGradient></defs>'
- const edge='M15 13H765V707H265V504H15Z M795 13H1285V504H1035V707H795Z'
+ const edge='M15 13H1285V504H1035V707H265V504H15Z'
  art+='<path d="'+edge+'" fill="url(#plain)" stroke="#d8c592" stroke-width="4"/><path d="'+edge+'" fill="url(#wash)"/>'
- art+='<path d="M80 360H765M795 360H1220M130 360V103H765M795 103H1170V360M390 617H765M795 617H910M390 103V617M650 103V617M910 103V617" fill="none" stroke="#ead298" stroke-width="12" stroke-opacity=".78"/>'
+ art+='<path d="M80 360H765M795 360H1220M130 360V103H765M795 103H1170V360M390 617H910M390 103V617M650 103V617M910 103V617" fill="none" stroke="#ead298" stroke-width="12" stroke-opacity=".78"/>'
+ art+='<g transform="translate(780 360) scale(10 7.8)">'+townOverlay+'</g>'
  for(const {x,z,vertical} of crossings){
   art+='<g transform="translate('+mx(x)+' '+mz(z)+') rotate('+(vertical?90:0)+')"><rect x="-18" y="-10" width="36" height="20" fill="#b97b49" stroke="#573f27" stroke-width="3"/><path d="M-8-9V9M0-9V9M8-9V9" stroke="#704c33" stroke-width="2"/></g>'
  }
@@ -3717,8 +3826,9 @@ ui('whisperForm').onsubmit=e=>{
 function radar(){
  const {x,z}=hero
  let art='<rect x="-77" y="-44.5" width="128" height="63" fill="#63794c"/><rect x="-51.5" y="18.5" width="77" height="26" fill="#63794c"/>'
- art+='<rect x="-25.5" y="-19.5" width="24" height="39" fill="#8ca956"/><path d="M-65 -33H39M-70 0H44M-39 33H13M-65 -33V0M39 -33V0M-39 -33V33M-13 -33V33M13 -33V33" stroke="#cfba80" fill="none" stroke-width="1.4"/><path d="M0 -45V45" stroke="#32657a" stroke-width="3"/>'
- for(const c of crossings)art+='<rect x="-2" y="'+(c.z-1)+'" width="4" height="2" fill="#dab883"/>'
+ art+='<rect x="-25.5" y="-19.5" width="24" height="39" fill="#8ca956"/><path d="M-65 -33H39M-70 0H44M-39 33H13M-65 -33V0M39 -33V0M-39 -33V33M-13 -33V33M13 -33V33" stroke="#cfba80" fill="none" stroke-width="1.4"/>'
+ art+=townOverlay
+ for(const {x,z,vertical} of crossings)art+='<rect transform="translate('+x+' '+z+') rotate('+(vertical?90:0)+')" x="-2" y="-1" width="4" height="2" fill="#dab883"/>'
  for(const h of houses)art+='<rect x="'+(h.x-2)+'" y="'+(h.z-2)+'" width="4" height="4" fill="#553e31"/>'
  for(const p of [...sites,...chests,...enemies]){
   if(p.hp===0||Math.abs(x-p.x)>20||Math.abs(z-p.z)>20)continue

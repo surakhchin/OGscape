@@ -15,7 +15,31 @@ export const lands=[
  ['Deepforge',-65,-33,0x737572,'Iron · Silver · Forge',false],
  ['Cinderpeak',39,-33,0x834638,'Dragon · Scales',false]
 ].map(([name,x,z,color,detail,sanctuary])=>({name,x,z,color,detail,sanctuary,depth:z?23:37}))
-export const crossings=[-33,0,33].map(z=>({x:0,z,vertical:false}))
+// Shared centerlines in tile coordinates. Rasterize water only once for pathfinding.
+export const riverLine=[[0,-46],[0,7],[.25,8.5],[1,10],[2.5,11.2],[4,11.8],
+ [6,12],[20,12],[22,12.35],[23.5,13],[25,14.5],[26,16.5],[26.5,19],[26.5,21]]
+export const crossings=[{x:0,z:-33,vertical:false},{x:0,z:0,vertical:false},{x:13,z:12,vertical:true}]
+const riverBlocks=new Set()
+for(let i=1;i<riverLine.length;i++){
+ const [a,b]=riverLine[i-1],[x,z]=riverLine[i],dx=x-a,dz=z-b
+ for(let u=Math.floor(a)-1;u<=x+1.5;u++)for(let v=Math.floor(b)-1;v<=z+1.5;v++){
+  const t=Math.max(0,Math.min(1,((u-a)*dx+(v-b)*dz)/(dx*dx+dz*dz)))
+  if(Math.hypot(u-a-t*dx,v-b-t*dz)<=1.5)riverBlocks.add(key(u,v))
+ }
+}
+for(const c of crossings)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)riverBlocks.delete(key(c.x+i,c.z+j))
+
+// Each run includes its endpoints. Three-tile gaps line up with the roads.
+export const ramparts=[
+ [-25,-7,-15,-7],[-11,-7,-2,-7],[-25,-7,-25,-2],[-25,2,-25,19],
+ [-2,-7,-2,-2],[-2,2,-2,15],[-25,19,-15,19],[-11,19,0,19],
+ [0,19,0,31],[0,35,0,44],[-2,15,11,15],[15,15,22,15],
+ [22,15,22,17],[22,17,24,17],[24,17,24,44],[0,44,24,44]
+]
+export const wallTiles=new Map()
+for(const [x,z,endX,endZ] of ramparts){
+ for(let i=x;i<=endX;i++)for(let j=z;j<=endZ;j++)wallTiles.set(key(i,j),[i,j])
+}
 export function island({x,z}){
  if(x<=-52)return lands[z<=-20?11:9]
  if(x>=26)return lands[z<=-20?12:10]
@@ -28,7 +52,7 @@ export const pvpSafe=p=>region(p)==='Alderford'
 export const openPvp=(a,b)=>!pvpSafe(a)&&!pvpSafe(b)
 export function open(x,z){
  if(blocked.has(key(x,z)))return false
- if(Math.abs(x)<=1)return crossings.some(c=>Math.abs(z-c.z)<=1)
+ if(wallTiles.has(key(x,z))||riverBlocks.has(key(x,z)))return false
  return (x>=-51&&x<=25&&Math.abs(z)<=44)||(x>=-76&&x<=50&&z>=-44&&z<=18)
 }
 export const spawns=[
