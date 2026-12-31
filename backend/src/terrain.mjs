@@ -1,6 +1,13 @@
+import {cityHouses,outposts,northernSites,pastureRails} from './rules.mjs'
 // Static scenery from the seeded game.js map. Each row is z followed by
 // blocked x coordinates. Doorways are traversable. NPCs are added at runtime.
 export const scenery=[
+  ...northernSites.map(([,x,z])=>[z,x]),
+  ...pastureRails.map(([x,z])=>[z,x,x+1,x+2,x+3,x+4,x+5]),
+  ...[...outposts,...cityHouses].flatMap(([x,z])=>[
+    [z-2,x-2,x-1,x,x+1,x+2],[z-1,x-2,x+2],[z,x-2,x+2],[z+1,x-2,x+2],
+    [z+2,x-2,x-1,x+1,x+2]
+  ]),
   [-42,-48,-30],
   [-41,-67,-63,-39,17,18,19,37,41],
   [-40,-71,-69,-61,-59,-46,-45,-44,-34,-33,-32,6,7,8,19,33,35,43,45],

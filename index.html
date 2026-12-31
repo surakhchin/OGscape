@@ -121,9 +121,9 @@ summary{cursor:pointer}
 #wares svg{width:30px;height:30px}
 #wares button{font-size:13px;padding:6px}
 #currency{color:#bcd3c5;font-size:14px}
-#atlas{background:#142623;color:#fff1c9;border:1px solid #caad71;border-radius:10px;padding:14px;width:min(1160px,91vw,calc(170dvh - 215px));max-height:92dvh;overflow:auto}
+#atlas{background:#142623;color:#fff1c9;border:1px solid #caad71;border-radius:10px;padding:14px;width:min(1160px,91vw,calc(106dvh - 175px));max-height:92dvh;overflow:auto}
 #atlas::backdrop{background:#091617c9}
-#atlas form{float:right}
+#atlas form{float:right;position:sticky;top:0;z-index:2}
 #atlas h2{font-weight:400;letter-spacing:1px;margin:0 0 4px}
 #chart{display:block;width:100%;margin:12px 0}
 #chart .land{cursor:pointer;outline:none}
@@ -347,7 +347,7 @@ button.enemyTag.peer.targeted{background:#103832;color:#fff6cd;border-color:#73f
 <dialog id="atlas" aria-label="World map">
 <form method="dialog"><button type="button" id="mapClose" aria-label="Close map">Map · M</button><button aria-label="Close map">×</button></form>
 <h2>The Alderford Frontier</h2><small id="location"></small>
-<svg id="chart" aria-label="Thirteen walkable regions, north up" viewBox="0 0 1300 720"></svg>
+<svg id="chart" aria-label="Thirty-eight walkable regions, north up" viewBox="0 -1014 1300 1734"></svg>
 <small>Click a region to walk there · Blue dot marks you · Only Alderford protects you from PvP · North ↑</small>
 </dialog>
 <details id="travel"><summary>Travel</summary><div id="routes"></div></details>

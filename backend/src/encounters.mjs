@@ -1,6 +1,6 @@
 import {bowModes,spawns,rewards,rollGear,distance,rangeDistance,sharedFrontier,safe,open,recipes} from './rules.mjs'
 
-const tile=n=>Number.isInteger(n)&&Math.abs(n)<=76
+const tile=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max
 export function validEncounter({hits=[],follow,claim}){
   if(!Array.isArray(hits)||hits.length>6)return false
   for(const h of hits){
@@ -9,7 +9,7 @@ export function validEncounter({hits=[],follow,claim}){
       !Number.isInteger(h.damage)||h.damage<0||h.damage>84)return false
   }
   if(follow!==undefined&&(!follow||!Number.isInteger(follow.id)||!spawns[follow.id]||
-    !tile(follow.x)||!tile(follow.z)||!Number.isSafeInteger(follow.life)))return false
+    !tile(follow.x,-76,50)||!tile(follow.z,-174,44)||!Number.isSafeInteger(follow.life)))return false
   if(follow?.swing!==undefined&&!['Melee','Bow','Frost','Ember','Weaken'].includes(follow.swing))return false
   return claim===undefined||Number.isSafeInteger(claim)&&claim>0
 }

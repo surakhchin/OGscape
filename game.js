@@ -1,6 +1,6 @@
 import {multiplayer,setPeerMotion,advancePeer,previewRoute} from './multiplayer.js'
 import {clips,swordGrip,motion,collapse,dashPoint} from './motion.js'
-import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,crossings,riverLine,ramparts,wallTiles,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
+import {blocked,key,open,route,canFight,pvpSafe,Duel,distance,weapons,recipes,rangedReach,rangeDistance,orbit,bowModes,blockHouse,pocketFor,pinned,region,spawns,prices,lands,cityServices,cityHouses,cityLights,parkTrees,parkBenches,cityTowers,northPines,outposts,northernSites,pastureRails,crossings,riverLine,ramparts,wallTiles,island,buyPrices,threshold,catalog,metals,chargeRange,openPvp,abilities} from './world.js'
 const ui=id=>document.getElementById(id)
 // A steering finger stays down while a separate finger taps the HUD.
 // Track only that tap, ignoring motion and release of the steering finger.
@@ -144,7 +144,7 @@ function shape(x,y,z,w,h,d,c,parent=scene,g=cube){
 let seed=34
 const rand=()=> (seed=seed*16807%2147483647)/2147483647
 // Blend adjacent fields on a shared mesh. Only the river cuts the mainland.
-shape(-13,-.23,0,210,.2,180,0x347f92)
+shape(-13,-.23,-65,210,.2,310,0x347f92)
 function meadow(x1,x2,z1,z2){
  const width=x2-x1,depth=z2-z1
  const surface=new T.PlaneGeometry(width,depth,width,depth)
@@ -156,6 +156,7 @@ function meadow(x1,x2,z1,z2){
   for(let i=0;i<lands.length;i++){
    const l=lands[i]
    const dx=(x-l.x+1.4*Math.sin(z*.41))/14,dz=(z-l.z+1.6*Math.sin(x*.3))/17
+   if(dx*dx+dz*dz>10)continue
    const weight=Math.exp(-1.65*(dx*dx+dz*dz))
    tint.r+=palette[i].r*weight;tint.g+=palette[i].g*weight;tint.b+=palette[i].b*weight
    total+=weight
@@ -169,15 +170,31 @@ function meadow(x1,x2,z1,z2){
  field.position.set((x1+x2)/2,0,(z1+z2)/2)
  field.receiveShadow=true;scene.add(field)
 }
-meadow(-51.5,25.5,-44.5,44.5)
-meadow(-76.5,-51.5,-44.5,18.5)
-meadow(25.5,50.5,-44.5,18.5)
-for(const z of [-33,0,33]){
+meadow(-76.5,50.5,-174.5,18.5)
+meadow(-51.5,25.5,18.5,44.5)
+const cityRoads=[[-76,-136,50,-136],[-13,-174,-13,-96.5],[-65,-110,39,-110],[-65,-162,39,-162]]
+for(const x of [-65,-39,13,39])cityRoads.push([x,-162,x,-110])
+for(const [x,z,u,v] of cityRoads){
+ const width=x===-13||z===-136?3:2.2
+ shape((x+u)/2,x===u?.009:.005,(z+v)/2,u-x||width,.017,v-z||width,0xd8b678)
+}
+// Cross the north bank at the three wooden bridges. Keep the central road
+// clear into Highmere through the southern gate.
+shape(-13,.005,-84,106,.017,2.4,0xd8b678)
+for(const x of [-65,-39,-13,13,39]){
+ const start=x===-13?-96.5:-84
+ const bridge=crossings.find(c=>c.vertical&&c.x===x&&c.z<-58)
+ const road=(a,b)=>shape(x,.009,(a+b)/2,2.4,.017,b-a,0xd8b678)
+ if(bridge){road(start,bridge.z-1.5);road(bridge.z+1.5,-58)}
+ else road(start,-58)
+}
+for(const z of [-58,-33,0,33]){
  const west=z<0?-65:z?-39:-70,east=z<0?39:z?13:44
  if(z===33){shape((west+east)/2,.005,z,east-west,.017,2.4,0xd8b678);continue}
  shape((west-1.5)/2,.005,z,-1.5-west,.017,2.4,0xd8b678)
  shape((east+1.5)/2,.005,z,east-1.5,.017,2.4,0xd8b678)
 }
+for(const x of [-65,-39,-13,13,39])shape(x,.009,-45.75,2.4,.017,26.5,0xd8b678)
 for(const x of [-65,39])shape(x,.009,-16.5,2.4,.017,34,0xd8b678)
 for(const x of [-39,-13,13])shape(x,.009,0,2.4,.017,68,0xd8b678)
 // Offset the centerline along the bisector at each bend so the banks meet.
@@ -237,7 +254,7 @@ function buildRamparts(){
    }
   }else block(x,top+.26,z,.6,.37,.6,0xaaa89f)
  }
- for(const [x,z,alongZ] of [[-25,0,true],[-2,0,true],[-13,-7,false],[-13,19,false],[0,33,true],[13,15,false]]){
+ for(const [x,z,alongZ] of [[-74,-136,true],[48,-136,true],[-13,-99,false],[-13,-173,false],[-25,0,true],[-2,0,true],[-13,-7,false],[-13,19,false],[0,33,true],[13,15,false]]){
   // A high lintel leaves the road and the player's sightline open.
   const beam=(offset,y,length,h,depth,color)=>block(x+(alongZ?0:offset),y,z+(alongZ?offset:0),
    alongZ?depth:length,h,alongZ?length:depth,color)
@@ -278,7 +295,7 @@ function interactive(obj,mesh){
  picks.push(mesh)
  return mesh
 }
-function house(x,z){
+function house(x,z,roofColor=0xa4432c){
  const door={x,z:z+2,kind:'door',parts:[],open:false}
  const roof=new T.Group(),walls=new T.Group()
  scene.add(roof,walls)
@@ -291,7 +308,7 @@ function house(x,z){
   shape(x+1.35*side,1,z+2,1.64,2,.25,0xefd29c,walls)
   shape(x+1.35*side,1.13,z+2.14,.69,.8,.1,0x354349,walls)
   shape(x+side*2,2.6,z-1.85,.18,1.4,.18,0x613b2a,roof)
-  const slab=shape(x,2.75,z+side*1.2,5.1,.23,2.82,0xa4432c,roof)
+  const slab=shape(x,2.75,z+side*1.2,5.1,.23,2.82,roofColor,roof)
   slab.rotation.x=side*.53
  }
  shape(x,1,z-2,4.3,2,.26,0xefd29c,walls)
@@ -335,6 +352,7 @@ function tree(x,z,fruit){
   }
  }else for(let i=0;i<3;i++)interactive(obj,shape(x,1.3+i*.66,z,2-i*.38,1.8,2-i*.38,i%2?0x276445:0x367653,scene,cone))
 }
+for(const [x,z] of northPines)tree(x,z,false)
 tree(-8,3,true);tree(10,-4,true)
 for(let i=0;i<95;i++){
  const x=Math.round(rand()*46-23),z=Math.round(rand()*34-17)
@@ -536,7 +554,20 @@ for(const [x,z] of [[-10,6],[-9,7],[-6,8],[-4,7]])site('Copper',x,z,'Mine copper
 const iron=site('Iron',-63,-35,'Mine iron · Mining 11')
 site('Silver',-67,-35,'Mine silver · Mining 13')
 site('Forge',-65,-36,'Smelt your best ore')
-const marked=[chests[0],copper,forge,iron,sites.find(p=>p.job==='Silver')]
+// Highmere's public counters share the existing vault and market interfaces.
+for(const [x,z,kind] of cityHouses)house(x,z,kind==='storage'?0x29486c:kind?0x267067:0x97472f)
+const counters=cityServices.map(([x,z,kind,title])=>{
+ chest(x+1,z+3,kind)
+ const counter=chests.at(-1)
+ counter.title=title
+ for(let i=-2;i<=2;i++){
+  const color=i%2?0xfbe5b3:kind==='market'?0x258477:0x355883
+  shape(x+i*.87,2.25,z+2.74,.88,.14,1.45,color).rotation.x=.22
+  shape(x+i*.87,1.98,z+3.43,.88,.27,.08,color)
+ }
+ return counter
+})
+const marked=[...counters,chests[0],copper,forge,iron,sites.find(p=>p.job==='Silver')]
 for(const obj of marked){
  const label=obj.tag=document.createElement('button')
  label.className='siteLabel'
@@ -559,6 +590,53 @@ for(const cx of [-65,39]){
 for(let i=0;i<12;i++){
  const a=i*Math.PI/6
  shape(42+3*Math.cos(a),.04,-35+3*Math.sin(a),1.4,.08,.25,0xe88938).rotation.y=-a-Math.PI/2
+}
+for(const [x,z] of outposts)house(x,z,x===-39?0x31526d:0x885434)
+for(const x of [-41,-37])flag(x,-87)
+shape(-39,.013,-86,2,.02,3,0xb69970)
+shape(-39,2.18,-87.8,.66,.66,.12,0xf5c566).rotation.z=Math.PI/4
+const workTitles={Copper:'Mine copper · Mining 10',Iron:'Mine iron · Mining 11',Silver:'Mine silver · Mining 13',Forge:'Smelt your best ore',Grain:'Harvest grain'}
+for(const [job,x,z] of northernSites)site(job,x,z,workTitles[job])
+for(const [x,z] of pastureRails){
+ for(const dx of [0,2.5,5])shape(x+dx,.54,z,.19,1.08,.19,0x725139)
+ for(const y of [.38,.85])shape(x+2.5,y,z,5.16,.13,.12,0xb58c56)
+}
+// The processional road opens into a plaza with room around the basin.
+for(const [x,z] of cityTowers)turret(x,z,0x91929e,0x304972)
+for(const [x,z] of cityLights)lantern(x,z)
+for(const [x,z,fruit] of parkTrees)tree(x,z,fruit)
+// Two parallel garden walks join the north-south avenues.
+for(const z of [-165,-159])shape(-13,.019,z,52,.015,1.25,0xceb37a)
+for(const [x,z] of parkBenches){
+ const side=z<-162?-1:1
+ for(const dx of [-.95,.95])shape(x+dx,.26,z,.16,.52,.55,0x434653)
+ shape(x,.54,z,2.65,.14,.68,0xac6739)
+ shape(x,.88,z+.32*side,2.65,.48,.12,0x895032)
+}
+const fountain=new T.Group()
+fountain.position.set(-13,0,-136)
+scene.add(fountain)
+function tier(y,w,h,color){
+ return shape(0,y,0,w,h,w,color,fountain,band)
+}
+tier(.017,12,.015,0xa89277)
+tier(.03,11.3,.02,0xdec9a4)
+tier(.047,8,.012,0xc7b599)
+tier(.14,3.8,.2,0x777986)
+tier(.42,3.44,.47,0xddd1b4)
+tier(.67,3.1,.06,0x46bdc8)
+tier(1.12,.69,.94,0x878b9b)
+tier(1.59,1.85,.21,0xefe0b6)
+tier(1.71,1.62,.05,0x5ad4de)
+tier(1.96,.36,.5,0x8a91a1)
+shape(0,2.31,0,.54,.54,.54,0xf6bf55,fountain,stone)
+const streamMaterial=new T.MeshBasicMaterial({color:0x9feff4})
+const arc=new T.TubeGeometry(new T.QuadraticBezierCurve3(
+ new T.Vector3(.16,2.1,0),new T.Vector3(1.45,2.62,0),new T.Vector3(1.39,.68,0)),12,.046,5,false)
+for(let i=0;i<8;i++){
+ const jet=new T.Mesh(arc,streamMaterial)
+ jet.rotation.y=i*Math.PI/4
+ fountain.add(jet)
 }
 // Tailored clothing and a narrower jaw keep the silhouette readable at game scale.
 const tunic=profile([[0,-.5],[.44,-.49],[.38,-.3],[.39,-.12],[.49,.19],[.5,.32],[.38,.45],[.19,.5],[0,.5]])
@@ -1632,6 +1710,7 @@ function verb(obj){
  if(obj?.kind==='work')return obj.title
  if(obj?.role)return obj===bot?duel.attackPreview:'Attack '+obj.name+' · '+(duel.gearName(duel.weapon)||'Unarmed')
  if(obj?.kind==='rest')return 'Rest at the inn · Restore HP'
+ if(obj?.title&&counters.includes(obj))return obj.title
  if(obj?.kind==='market')return 'Buy or sell · Market chest'
  if(obj?.kind==='storage')return 'Open storage chest'
  if(obj?.kind==='apple')return 'Pick apple'
@@ -1669,7 +1748,7 @@ function openChest(obj){
  let category='Armor',metal='Steel'
  const dialog=ui('chest'),market=obj.kind==='market'
  function draw(){
-  ui('chestName').textContent=market?'Alderford Market':'House storage'
+  ui('chestName').textContent=obj.title||(market?'Alderford Market':'House storage')
   ui('currency').textContent=duel.goods.Coins.toLocaleString()+' gold · '+(market?'Select a category and material':'Shared by all houses this session')
   const list=ui('wares')
   ui('shopTip').hidden=true
@@ -1785,16 +1864,22 @@ const icons=[
 icons.push('M-21 9L-8-19L5 9H-4V17H-12V9ZM2 6L13-15L24 6H17V14H10V6Z',
  'M-23 11H23V16H-23ZM-18 7V-9L0-19L18-9V7H11V-6H4V7H-4V-6H-11V7Z')
 icons.push('M-23 -16H23V-7L6 2V10H15V17H-15V10H-6V2L-23 -7Z','M0 -19L6 -7L26 -18L17 5L6 3L0 20L-6 3L-17 5L-26 -18L-6 -7Z')
+icons.push(icons[9], 'M-22 2L-9-13L0-3L9-9L22 2ZM-22 7H22V11H-22ZM-22 15H22V18H-22Z',
+ 'M-22 14V-4H22V14H14V6Q0-7-14 6V14ZM-22-12H22V-8H-22Z', icons[9],icons[1])
+icons.push(icons[11],icons[10],icons[6],'M-2 17V4Q-23 5-22-14Q-3-14 0 0Q3-18 22-18Q23 3 3 4V17Z',icons[1])
+icons.push(icons[0],icons[9],icons[21],icons[9],icons[0],icons[10],icons[7],
+ 'M-20 14H20V18H-20ZM-4 12V3Q-17 2-18-4H18Q17 2 4 3V12ZM-2-7Q-10-24-21-9Q-14-28 0-15Q14-28 21-9Q10-24 2-7Z',
+ icons[7],icons[0],icons[7],icons[7],icons[15],icons[4],icons[10])
+const roads=cityRoads.map(([x,z,u,v])=>'M'+x+' '+z+'L'+u+' '+v).join('')+'M-65 -84H39M-65 -84V-58M-39 -84V-58M-13 -96V-58M13 -84V-58M39 -84V-58M-65 -58H39M-65 -33H39M-70 0H44M-39 33H13M-65 -58V0M39 -58V0M-39 -58V33M-13 -58V33M13 -58V33'
 // Shared map overlay in world units. The atlas scales the same paths as the radar.
-const townOverlay='<path d="M'+riverLine.map(point=>point.join(' ')).join('L')+'" fill="none" stroke="#32657a" stroke-width="3" stroke-linejoin="round"/>'+
+const townOverlay='<circle cx="-13" cy="-136" r="2" fill="#60d4e3" stroke="#f3dbad" stroke-width=".5"/><path d="M'+riverLine.map(point=>point.join(' ')).join('L')+'" fill="none" stroke="#32657a" stroke-width="3" stroke-linejoin="round"/>'+
  '<path d="'+ramparts.map(([x,z,u,v])=>'M'+x+' '+z+'L'+u+' '+v).join('')+'" fill="none" stroke="#d0c7af" stroke-width="1" stroke-linecap="square"/>'
 function drawAtlas(){
- let art='<rect width="1300" height="720" rx="12" fill="#204954"/>'
+ let art='<rect y="-1014" width="1300" height="1734" rx="12" fill="#204954"/>'
  art+='<defs><linearGradient id="plain"><stop stop-color="#618451"/><stop offset=".4" stop-color="#94a65d"/><stop offset=".72" stop-color="#77964d"/><stop offset="1" stop-color="#bd9856"/></linearGradient><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#776387" stop-opacity=".55"/><stop offset=".42" stop-color="#918b52" stop-opacity="0"/><stop offset="1" stop-color="#337573" stop-opacity=".5"/></linearGradient></defs>'
- const edge='M15 13H1285V504H1035V707H265V504H15Z'
+ const edge='M15 -1001H1285V504H1035V707H265V504H15Z'
  art+='<path d="'+edge+'" fill="url(#plain)" stroke="#d8c592" stroke-width="4"/><path d="'+edge+'" fill="url(#wash)"/>'
- art+='<path d="M80 360H765M795 360H1220M130 360V103H765M795 103H1170V360M390 617H910M390 103V617M650 103V617M910 103V617" fill="none" stroke="#ead298" stroke-width="12" stroke-opacity=".78"/>'
- art+='<g transform="translate(780 360) scale(10 7.8)">'+townOverlay+'</g>'
+ art+='<g transform="translate(780 360) scale(10 7.8)"><path d="'+roads+'" fill="none" stroke="#ead298" stroke-width="1.4" stroke-opacity=".78"/>'+townOverlay+'</g>'
  for(const {x,z,vertical} of crossings){
   art+='<g transform="translate('+mx(x)+' '+mz(z)+') rotate('+(vertical?90:0)+')"><rect x="-18" y="-10" width="36" height="20" fill="#b97b49" stroke="#573f27" stroke-width="3"/><path d="M-8-9V9M0-9V9M8-9V9" stroke="#704c33" stroke-width="2"/></g>'
  }
@@ -1824,6 +1909,8 @@ function toggleMap(){
  if(ui('chest').open)return
  keys.clear();menu.hidden=itemMenu.hidden=true;ui('travel').open=false
  drawAtlas();atlas.showModal();locate()
+ const chart=ui('chart')
+ atlas.scrollTop=chart.offsetTop+(mz(hero.z)+1014)*chart.clientHeight/1734-atlas.clientHeight/2
 }
 ui('mapButton').onclick=toggleMap
 function chooseLand(e){
@@ -1831,7 +1918,9 @@ function chooseLand(e){
  if(!tile)return
  const land=lands[Number(tile.dataset.land)]
  atlas.close()
- walkTo({x:land.x,z:land.z})
+ const counter=counters.find(c=>region(c)===land.name)
+ if(counter)return walkTo(counter,counter)
+ walkTo({x:land.x,z:land.name==='Highmere'?-133:land.z})
  if(path.length)say('Walking to '+land.name+' · '+land.detail)
 }
 ui('chart').onclick=chooseLand
@@ -1846,6 +1935,7 @@ const journeys=[
  ['NW · Dawnwatch vault',chests[4]],['NE · Hushwick',{x:13,z:-33}],
  ['SW · Reedmire',{x:-39,z:33}],['SE · Rest at the inn',innDestination],
  ['House · Shared storage',chests[1]],
+ ['Highmere · Fountain',{x:-13,z:-133}],...counters.map(c=>[c.title,c]),
  ['N · Bandit Ridge',{x:-13,z:-25}],['E · Rowan',{x:3,z:0}],
  ['S · Spellfen',{x:-13,z:25}],['W · Boar Hollow',{x:-30,z:0}],
  ['Far west · Briarwood',{x:-65,z:0}],['Far east · Sunfall',{x:39,z:0}]
@@ -2022,8 +2112,8 @@ ui('whisperForm').onsubmit=e=>{
 }
 function radar(){
  const {x,z}=hero
- let art='<rect x="-77" y="-44.5" width="128" height="63" fill="#63794c"/><rect x="-51.5" y="18.5" width="77" height="26" fill="#63794c"/>'
- art+='<rect x="-25.5" y="-19.5" width="24" height="39" fill="#8ca956"/><path d="M-65 -33H39M-70 0H44M-39 33H13M-65 -33V0M39 -33V0M-39 -33V33M-13 -33V33M13 -33V33" stroke="#cfba80" fill="none" stroke-width="1.4"/>'
+ let art='<rect x="-77" y="-174.5" width="128" height="193" fill="#63794c"/><rect x="-51.5" y="18.5" width="77" height="26" fill="#63794c"/>'
+ art+='<rect x="-25.5" y="-19.5" width="24" height="39" fill="#8ca956"/><path d="'+roads+'" stroke="#cfba80" fill="none" stroke-width="1.4"/>'
  art+=townOverlay
  for(const {x,z,vertical} of crossings)art+='<rect transform="translate('+x+' '+z+') rotate('+(vertical?90:0)+')" x="-2" y="-1" width="4" height="2" fill="#dab883"/>'
  for(const h of houses)art+='<rect x="'+(h.x-2)+'" y="'+(h.z-2)+'" width="4" height="4" fill="#553e31"/>'
@@ -3277,7 +3367,7 @@ renderer.setAnimationLoop(()=>{
   const label=obj.tag
   label.hidden=rangeDistance(hero,obj)>16||!!duel.locked
   if(label.hidden)continue
-  project(label,v.set(obj.x,0,obj.z),obj.job==='Forge'?2.85:1.65)
+  project(label,v.set(obj.x,0,obj.z),obj.job==='Forge'||counters.includes(obj)?2.85:1.65)
   label.hidden=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1
  }
  if(marker.visible){

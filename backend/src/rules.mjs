@@ -13,12 +13,33 @@ export const lands=[
  ['Briarwood',-65,0,0x59844c,'Orchard · Fern and Pike',false],
  ['Sunfall',39,0,0xbc9957,'Arena · Sol and Rhea',false],
  ['Deepforge',-65,-33,0x737572,'Iron · Silver · Forge',false],
- ['Cinderpeak',39,-33,0x834638,'Dragon · Scales',false]
+ ['Cinderpeak',39,-33,0x834638,'Dragon · Scales',false],
+ ['Westpine',-65,-58,0x477960,'Western trail',false],
+ ['Highbank',-39,-58,0x709461,'River meadows',false],
+ ['Northford',-13,-58,0x729888,'River crossing',false],
+ ['Mistvale',13,-58,0x697d87,'Eastern pines',false],
+ ['Ashpass',39,-58,0x976452,'Cinderpeak road',false],
+ ['Pickstone',-65,-84,0x93846c,'Mining camp · Forge',false],
+ ['Guildstead',-39,-84,0x849967,'Guild hall',false],
+ ['Amberfield',-13,-84,0xc4a754,'Grain fields',false],
+ ['Cloverlea',13,-84,0x72b354,'Green pasture',false],
+ ['Silvercut',39,-84,0x837e86,'Iron · Silver',false],
+ ...[
+  ['Westwatch','Watchtower',0x899871],['Rosewood','Park · Orchard',0x699750],
+  ['Crown Park','North promenade',0x61994f],['East Grove','Park · Pines',0x53885b],['Eastwatch','Watchtower',0x869371],
+  ['West Bank','Shared vault',0xb5a883],['Lantern Row','Townhouses',0xaab07b],
+  ['Highmere','Fountain square',0xbcb18e],['Bell Lane','Townhouses',0xa6ae79],['East End','East gate',0x949b71],
+  ['West End','Cottages',0x9ba371],['Mill Lane','Cottages',0xaca66d],
+  ['Southgate','Amberfield road',0xa6ad77],['Market Row','General store',0xbc9d6d],['South Bank','Shared vault',0xb3a585]
+ ].map(([name,detail,color],i)=>[name,-65+i%5*26,-162+26*Math.floor(i/5),color,detail,false])
 ].map(([name,x,z,color,detail,sanctuary])=>({name,x,z,color,detail,sanctuary,depth:z?23:37}))
 // Shared centerlines in tile coordinates. Rasterize water only once for pathfinding.
-export const riverLine=[[0,-46],[0,7],[.25,8.5],[1,10],[2.5,11.2],[4,11.8],
+export const riverLine=[[-79,-75],[-73,-70],[-70,-68.5],[-66,-68],[-37,-68],[-24,-67],[-12,-67],
+ [-8,-66.5],[-5,-65.4],[-3,-64],[-1.4,-62],[-.4,-60],[0,-59.5],[0,-46],[0,7],[.25,8.5],[1,10],[2.5,11.2],[4,11.8],
  [6,12],[20,12],[22,12.35],[23.5,13],[25,14.5],[26,16.5],[26.5,19],[26.5,21]]
-export const crossings=[{x:0,z:-33,vertical:false},{x:0,z:0,vertical:false},{x:13,z:12,vertical:true}]
+export const crossings=[
+ {x:-65,z:-68,vertical:true},{x:-39,z:-68,vertical:true},{x:-13,z:-67,vertical:true},
+ {x:0,z:-58,vertical:false},{x:0,z:-33,vertical:false},{x:0,z:0,vertical:false},{x:13,z:12,vertical:true}]
 const riverBlocks=new Set()
 for(let i=1;i<riverLine.length;i++){
  const [a,b]=riverLine[i-1],[x,z]=riverLine[i],dx=x-a,dz=z-b
@@ -29,8 +50,46 @@ for(let i=1;i<riverLine.length;i++){
 }
 for(const c of crossings)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)riverBlocks.delete(key(c.x+i,c.z+j))
 
+export const northPines=[
+ [-73,-62],[-71,-61],[-56,-49],[-54,-51],[-47,-62],[-45,-63],[-30,-50],[-22,-51],
+ [-19,-62],[6,-65],[8,-64],[9,-62],[20,-50],[22,-52],[31,-63],[46,-49]
+]
+for(const [x,z] of northPines)blocked.add(key(x,z))
+
+// Northern outposts share their footprints with the room pathfinder.
+export const outposts=[[-71,-89],[-39,-90]]
+export const northernSites=[
+ ['Forge',-68,-87],['Copper',-62,-88],['Copper',-60,-89],['Iron',-58,-89],['Iron',-56,-88],
+ ['Iron',31,-88],['Iron',33,-89],['Silver',35,-90],['Silver',37,-91],
+ ['Silver',41,-91],['Silver',43,-90],['Iron',45,-89],['Iron',47,-88]
+]
+for(const x of [-20,-19,-18,-17,-9,-8,-7,-6])northernSites.push(['Grain',x,-88])
+export const pastureRails=[[4,-90],[17,-90],[4,-79],[17,-79]]
+// Highmere. Public counters face the road so visitors can use them from outside.
+export const cityServices=[
+ [-65,-141,'storage','Highmere West Bank'],[39,-115,'storage','Highmere South Bank'],
+ [13,-115,'market','Highmere General Store']
+]
+export const cityHouses=[...cityServices,[-57,-115],[-70,-104],[-45,-115],[-33,-104],
+ [-44,-142],[-34,-130],[7,-142],[19,-130],[34,-142],[44,-130]]
+export const parkTrees=[]
+for(const x of [-57,-45,-34,-24,-18,-8,-2,8,19,31]){
+ for(const z of [-168,-156])parkTrees.push([x,z,x<=-18&&x>=-45])
+}
+export const cityTowers=[[-65,-167],[39,-167]]
+export const cityLights=[]
+for(const dx of [-5,5])for(const dz of [-5,5])cityLights.push([-13+dx,-136+dz])
+for(const x of [-16,-10])for(const z of [-103,-119,-150,-160,-170])cityLights.push([x,z])
+export const parkBenches=[-39,-13,13].flatMap(x=>[[x+5,-166],[x-5,-158]])
+export const cityBlocks=[...parkBenches.flatMap(([x,z])=>[[x-1,z],[x,z],[x+1,z]]),...parkTrees,...cityLights,...cityServices.map(([x,z])=>[x+1,z+3])]
+for(const [x,z] of [[-13,-136],...cityTowers]){
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)cityBlocks.push([x+i,z+j])
+}
+for(const [x,z] of cityBlocks)blocked.add(key(x,z))
 // Each run includes its endpoints. Three-tile gaps line up with the roads.
 export const ramparts=[
+ [-74,-173,-15,-173],[-11,-173,48,-173],[-74,-99,-15,-99],[-11,-99,48,-99],
+ [-74,-173,-74,-138],[-74,-134,-74,-99],[48,-173,48,-138],[48,-134,48,-99],
  [-25,-7,-15,-7],[-11,-7,-2,-7],[-25,-7,-25,-2],[-25,2,-25,19],
  [-2,-7,-2,-2],[-2,2,-2,15],[-25,19,-15,19],[-11,19,0,19],
  [0,19,0,31],[0,35,0,44],[-2,15,11,15],[15,15,22,15],
@@ -41,6 +100,8 @@ for(const [x,z,endX,endZ] of ramparts){
  for(let i=x;i<=endX;i++)for(let j=z;j<=endZ;j++)wallTiles.set(key(i,j),[i,j])
 }
 export function island({x,z}){
+ if(z<=-97)return lands[23+(z<=-150?0:z<=-124?5:10)+(x<=-52?0:x<=-26?1:x<0?2:x<26?3:4)]
+ if(z<=-45)return lands[(z<=-71?18:13)+(x<=-52?0:x<=-26?1:x<0?2:x<26?3:4)]
  if(x<=-52)return lands[z<=-20?11:9]
  if(x>=26)return lands[z<=-20?12:10]
  return lands[(z<=-20?0:z>=20?6:3)+(x<=-26?0:x>=0?2:1)]
@@ -53,7 +114,7 @@ export const openPvp=(a,b)=>!pvpSafe(a)&&!pvpSafe(b)
 export function open(x,z){
  if(blocked.has(key(x,z)))return false
  if(wallTiles.has(key(x,z))||riverBlocks.has(key(x,z)))return false
- return (x>=-51&&x<=25&&Math.abs(z)<=44)||(x>=-76&&x<=50&&z>=-44&&z<=18)
+ return (x>=-51&&x<=25&&Math.abs(z)<=44)||(x>=-76&&x<=50&&z>=-174&&z<=18)
 }
 export const spawns=[
  ['Rowan','duelist',5,0,20],
