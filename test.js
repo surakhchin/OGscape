@@ -426,12 +426,18 @@ assert(adventure.owned.has('Staff'))
 assert(!adventure.trade('withdraw','Staff'))
 
 import {lands,crossings} from './world.js'
-assert.equal(lands.length,13)
-assert.equal(crossings.length,3)
+assert.equal(lands.length,38)
+assert.equal(crossings.length,7)
+// Highmere's map center is the fountain. Walk to its south apron like the atlas.
+const destinations=lands.map(land=>land.name==='Highmere'?{...land,z:-133}:land)
 for(const land of lands){
  assert.equal(region(land),land.name)
  assert.equal(safe(land),land.sanctuary)
- for(const other of lands){
+}
+for(const land of destinations){
+ assert.equal(region(land),land.name)
+ assert(open(land.x,land.z),land.name+' arrival tile')
+ for(const other of destinations){
   const trip=route(land,other)
   assert(trip&&trip.every(p=>open(p.x,p.z)),land.name+' to '+other.name)
  }
